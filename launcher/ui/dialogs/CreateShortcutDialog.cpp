@@ -35,14 +35,11 @@
  *      limitations under the License.
  */
 
-#include <QLayout>
-#include <QPushButton>
+#include <QQuickWidget>
 
-#include "BuildConfig.h"
 #include "CreateShortcutDialog.h"
-#include "ui_CreateShortcutDialog.h"
-
-#include "ui/dialogs/IconPickerDialog.h"
+#include "ui/qml/IconListModel.h"
+#include "ui/qml/QmlTypes.h"
 
 #include "BaseInstance.h"
 #include "DesktopServices.h"
@@ -56,166 +53,73 @@
 #include "minecraft/auth/AccountList.h"
 
 CreateShortcutDialog::CreateShortcutDialog(MinecraftInstance* instance, QWidget* parent)
-    : QDialog(parent), ui(new Ui::CreateShortcutDialog), m_instance(instance)
+    : QDialog(parent)
+    , m_instance(instance)
+    , m_name(instance->name())
+    , m_icon(instance->iconKey())
+    , m_icons(new IconListModel(APPLICATION->icons(), this))
 {
-    ui->setupUi(this);
-
-    InstIconKey = instance->iconKey();
-    ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
-    ui->instNameTextBox->setPlaceholderText(instance->name());
-
-    m_QuickJoinSupported = instance && instance->traits().contains("feature:is_quick_play_singleplayer");
-    auto worldList = instance->worldList();
-    worldList->update();
-    if (!m_QuickJoinSupported || worldList->empty()) {
-        ui->worldTarget->hide();
-        ui->worldSelectionBox->hide();
-        ui->serverTarget->setChecked(true);
-        ui->serverTarget->hide();
-        ui->serverLabel->show();
-    }
-
-    // Populate save targets
+    setWindowTitle(tr("Create shortcut"));
+    setMinimumSize(480, 440);
+    resize(620, 520);
+    connect(instance, &QObject::destroyed, this, &QDialog::reject);
+    auto addDestination = [this](const QString& label, ShortcutTarget target) {
+        m_destinations.append(QVariantMap{ { "label", label }, { "target", static_cast<int>(target) } });
+    };
     if (!DesktopServices::isFlatpak()) {
-        QString desktopDir = FS::getDesktopDir();
-        QString applicationDir = FS::getApplicationsDir();
-
-        if (!desktopDir.isEmpty())
-            ui->saveTargetSelectionBox->addItem(tr("Desktop"), QVariant::fromValue(ShortcutTarget::Desktop));
-
-        if (!applicationDir.isEmpty())
-            ui->saveTargetSelectionBox->addItem(tr("Applications"), QVariant::fromValue(ShortcutTarget::Applications));
+        if (!FS::getDesktopDir().isEmpty())
+            addDestination(tr("Desktop"), ShortcutTarget::Desktop);
+        if (!FS::getApplicationsDir().isEmpty())
+            addDestination(tr("Applications"), ShortcutTarget::Applications);
     }
-    ui->saveTargetSelectionBox->addItem(tr("Other..."), QVariant::fromValue(ShortcutTarget::Other));
-
-    // Populate worlds
-    if (m_QuickJoinSupported) {
+    addDestination(tr("Choose location…"), ShortcutTarget::Other);
+    if (instance->traits().contains("feature:is_quick_play_singleplayer")) {
+        auto worldList = instance->worldList();
+        worldList->update();
         for (const auto& world : worldList->allWorlds()) {
-            // Entry name: World Name [Game Mode] - Last Played: DateTime
-            QString entry_name = tr("%1 [%2] - Last Played: %3")
-                                     .arg(world.name(), world.gameType().toTranslatedString(), world.lastPlayed().toString(Qt::ISODate));
-            ui->worldSelectionBox->addItem(entry_name, world.name());
+            const auto label = tr("%1 · %2 · %3").arg(world.name(), world.gameType().toTranslatedString(),
+                                                       world.lastPlayed().date().toString(Qt::ISODate));
+            m_worlds.append(QVariantMap{ { "label", label }, { "name", world.name() }, { "folder", world.folderName() } });
         }
     }
-
-    // Populate accounts
+    m_accounts.append(QVariantMap{ { "label", tr("Use launcher default") } });
     auto accounts = APPLICATION->accounts();
-    MinecraftAccountPtr defaultAccount = accounts->defaultAccount();
-    if (accounts->count() <= 0) {
-        ui->overrideAccountCheckbox->setEnabled(false);
-    } else {
-        for (int i = 0; i < accounts->count(); i++) {
-            MinecraftAccountPtr account = accounts->at(i);
-            auto profileLabel = account->profileName();
-            if (account->isInUse())
-                profileLabel = tr("%1 (in use)").arg(profileLabel);
-            auto face = account->getFace();
-            QIcon icon = face.isNull() ? QIcon::fromTheme("noaccount") : face;
-            ui->accountSelectionBox->addItem(profileLabel, account->profileName());
-            ui->accountSelectionBox->setItemIcon(i, icon);
-            if (defaultAccount == account)
-                ui->accountSelectionBox->setCurrentIndex(i);
-        }
+    for (int i = 0; i < accounts->count(); ++i) {
+        const auto account = accounts->at(i);
+        const auto name = account->profileName();
+        if (!name.isEmpty())
+            m_accounts.append(QVariantMap{ { "label", account->isInUse() ? tr("%1 (in use)").arg(name) : name }, { "name", name } });
     }
+    setupMd3Dialog(this, "ShortcutPrompt.qml", "shortcutPrompt", this);
 }
 
 CreateShortcutDialog::~CreateShortcutDialog()
 {
-    delete ui;
+    delete findChild<QQuickWidget*>(Qt::FindDirectChildrenOnly);
 }
 
-void CreateShortcutDialog::on_iconButton_clicked()
+void CreateShortcutDialog::createShortcut(const QString& name, const QString& icon, int destination, int account,
+                                          int world, const QString& server)
 {
-    IconPickerDialog dlg(this);
-    dlg.execWithSelection(InstIconKey);
-
-    if (dlg.result() == QDialog::Accepted) {
-        InstIconKey = dlg.selectedIconKey;
-        ui->iconButton->setIcon(APPLICATION->icons()->getIcon(InstIconKey));
-    }
-}
-
-void CreateShortcutDialog::on_overrideAccountCheckbox_stateChanged(int state)
-{
-    ui->accountOptionsGroup->setEnabled(state == Qt::Checked);
-}
-
-void CreateShortcutDialog::on_targetCheckbox_stateChanged(int state)
-{
-    ui->targetOptionsGroup->setEnabled(state == Qt::Checked);
-    ui->worldSelectionBox->setEnabled(ui->worldTarget->isChecked());
-    ui->serverAddressBox->setEnabled(ui->serverTarget->isChecked());
-    stateChanged();
-}
-
-void CreateShortcutDialog::on_worldTarget_toggled(bool checked)
-{
-    ui->worldSelectionBox->setEnabled(checked);
-    stateChanged();
-}
-
-void CreateShortcutDialog::on_serverTarget_toggled(bool checked)
-{
-    ui->serverAddressBox->setEnabled(checked);
-    stateChanged();
-}
-
-void CreateShortcutDialog::on_worldSelectionBox_currentIndexChanged(int index)
-{
-    stateChanged();
-}
-
-void CreateShortcutDialog::on_serverAddressBox_textChanged(const QString& text)
-{
-    stateChanged();
-}
-
-void CreateShortcutDialog::stateChanged()
-{
-    QString result = m_instance->name();
-    if (ui->targetCheckbox->isChecked()) {
-        if (ui->worldTarget->isChecked())
-            result = tr("%1 - %2").arg(result, ui->worldSelectionBox->currentData().toString());
-        else if (ui->serverTarget->isChecked())
-            result = tr("%1 - Server %2").arg(result, ui->serverAddressBox->text());
-    }
-    ui->instNameTextBox->setPlaceholderText(result);
-    if (!ui->targetCheckbox->isChecked())
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
-    else {
-        ui->buttonBox->button(QDialogButtonBox::Ok)
-            ->setEnabled((ui->worldTarget->isChecked() && ui->worldSelectionBox->currentIndex() != -1) ||
-                         (ui->serverTarget->isChecked() && !ui->serverAddressBox->text().isEmpty()));
-    }
-}
-
-// Real work
-void CreateShortcutDialog::createShortcut()
-{
+    if (!m_instance || destination < 0 || destination >= m_destinations.size() || account < 0 || account >= m_accounts.size()
+        || world < -1 || world >= m_worlds.size() || name.trimmed().isEmpty() || FS::RemoveInvalidFilenameChars(name).isEmpty())
+        return;
     QString targetString = tr("instance");
     QStringList extraArgs;
-    if (ui->targetCheckbox->isChecked()) {
-        if (ui->worldTarget->isChecked()) {
-            targetString = tr("world");
-            extraArgs = { "--world", ui->worldSelectionBox->currentData().toString() };
-        } else if (ui->serverTarget->isChecked()) {
-            targetString = tr("server");
-            extraArgs = { "--server", ui->serverAddressBox->text() };
-        }
+    if (world >= 0) {
+        targetString = tr("world");
+        extraArgs = { "--world", m_worlds.at(world).toMap().value("folder").toString() };
+    } else if (!server.trimmed().isEmpty()) {
+        targetString = tr("server");
+        extraArgs = { "--server", server.trimmed() };
     }
-
-    auto target = ui->saveTargetSelectionBox->currentData().value<ShortcutTarget>();
-    auto name = ui->instNameTextBox->text();
-    if (name.isEmpty())
-        name = ui->instNameTextBox->placeholderText();
-    if (ui->overrideAccountCheckbox->isChecked())
-        extraArgs.append({ "--profile", ui->accountSelectionBox->currentData().toString() });
-
-    ShortcutUtils::Shortcut args{ m_instance, name, targetString, this, extraArgs, InstIconKey, target };
-    if (target == ShortcutTarget::Desktop)
-        ShortcutUtils::createInstanceShortcutOnDesktop(args);
-    else if (target == ShortcutTarget::Applications)
-        ShortcutUtils::createInstanceShortcutInApplications(args);
-    else
-        ShortcutUtils::createInstanceShortcutInOther(args);
+    if (account > 0)
+        extraArgs.append({ "--profile", m_accounts.at(account).toMap().value("name").toString() });
+    const auto target = static_cast<ShortcutTarget>(m_destinations.at(destination).toMap().value("target").toInt());
+    ShortcutUtils::Shortcut args{ m_instance.data(), name, targetString, this, extraArgs, icon, target };
+    const bool created = target == ShortcutTarget::Desktop ? ShortcutUtils::createInstanceShortcutOnDesktop(args)
+                         : target == ShortcutTarget::Applications ? ShortcutUtils::createInstanceShortcutInApplications(args)
+                                                                 : ShortcutUtils::createInstanceShortcutInOther(args);
+    if (created)
+        accept();
 }

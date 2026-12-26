@@ -251,6 +251,11 @@ void PackProfile::buildingFromScratch()
     d->dirty = true;
 }
 
+bool PackProfile::isLoaded() const
+{
+    return d->loaded;
+}
+
 void PackProfile::scheduleSave()
 {
     if (!d->loaded) {
@@ -375,6 +380,7 @@ void PackProfile::updateSucceeded()
     qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Component list update/resolve task succeeded";
     d->m_updateTask.reset();
     invalidateLaunchProfile();
+    emit resolveFinished(true, QString());
 }
 
 void PackProfile::updateFailed(const QString& error)
@@ -382,6 +388,7 @@ void PackProfile::updateFailed(const QString& error)
     qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Component list update/resolve task failed. Reason:" << error;
     d->m_updateTask.reset();
     invalidateLaunchProfile();
+    emit resolveFinished(false, error);
 }
 
 // END: save/load

@@ -38,6 +38,16 @@
 #include <QObject>
 
 #include "modplatform/atlauncher/ATLPackInstallTask.h"
+#include "ui/qml/VersionListFilterModel.h"
+
+class AtlLoaderVersions : public VersionListFilterModel {
+    Q_OBJECT
+   public:
+    using VersionListFilterModel::VersionListFilterModel;
+   signals:
+    void selected(const QString& version);
+    void cancelled();
+};
 
 class AtlUserInteractionSupportImpl : public QObject, public ATLauncher::UserInteractionSupport {
     Q_OBJECT

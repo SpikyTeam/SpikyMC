@@ -42,23 +42,15 @@
 
 #include "net/NetUtils.h"
 #include "ui/InstanceWindow.h"
-#include "ui/dialogs/CustomMessageBox.h"
-#include "ui/dialogs/MSALoginDialog.h"
-#include "ui/dialogs/ProfileSelectDialog.h"
-#include "ui/dialogs/ProfileSetupDialog.h"
-#include "ui/dialogs/ProgressDialog.h"
+#include "ui/qml/QmlPromptDialog.h"
+#include "ui/qml/QmlSignInDialog.h"
 
-#include <QCheckBox>
-#include <QInputDialog>
-#include <QList>
-#include <QPushButton>
 #include <utility>
 
 #include "BuildConfig.h"
 #include "JavaCommon.h"
 #include "launch/steps/TextPrint.h"
 #include "tasks/Task.h"
-#include "ui/dialogs/ChooseOfflineNameDialog.h"
 
 LaunchController::LaunchController() = default;
 
@@ -95,16 +87,16 @@ void LaunchController::decideAccount()
 
     if (accounts->isEmpty()) {
         // Tell the user they need at least one account in order to play.
-        auto reply = CustomMessageBox::selectable(m_parentWidget, tr("No Accounts"),
-                                                  tr("To play Minecraft, you need to add at least one account. "
-                                                     "Would you like to open the account manager to add one now?"),
-                                                  QMessageBox::Information, QMessageBox::Yes | QMessageBox::No)
-                         ->exec();
+        const bool openAccounts = QmlPromptDialog::confirm(
+            m_parentWidget, tr("No Accounts"),
+            tr("To play Minecraft, you need to add at least one account. "
+               "Would you like to open the account manager to add one now?"),
+            tr("Open accounts"), tr("Cancel"));
 
-        if (reply == QMessageBox::Yes) {
+        if (openAccounts) {
             // Open the account manager.
-            APPLICATION->ShowGlobalSettings(m_parentWidget, "accounts");
-        } else if (reply == QMessageBox::No) {
+            APPLICATION->requestGlobalSettings(QStringLiteral("accounts"));
+        } else {
             // Do not open "profile select" dialog.
             return;
         }
@@ -112,16 +104,21 @@ void LaunchController::decideAccount()
 
     if (!m_accountToUse && !accounts->isEmpty()) {
         // If no default account is set, ask the user which one to use.
-        ProfileSelectDialog selectDialog(tr("Which account would you like to use?"), ProfileSelectDialog::GlobalDefaultCheckbox,
-                                         m_parentWidget);
+        const auto selection = QmlPromptDialog::selectAccount(m_parentWidget, tr("Which account would you like to use?"),
+                                                              tr("Choose the account to launch this instance with."));
 
-        selectDialog.exec();
-
-        // Launch the instance with the selected account.
-        m_accountToUse = selectDialog.selectedAccount();
+        if (selection.accepted) {
+            for (int i = 0; i < accounts->count(); ++i) {
+                const auto account = accounts->at(i);
+                if (account && account->internalId() == selection.accountId) {
+                    m_accountToUse = account;
+                    break;
+                }
+            }
+        }
 
         // If the user said to use the account as default, do that.
-        if (selectDialog.useAsGlobalDefault() && m_accountToUse) {
+        if (selection.accepted && selection.useAsDefault && m_accountToUse) {
             accounts->setDefaultAccount(m_accountToUse);
         }
     }
@@ -135,8 +132,9 @@ LaunchDecision LaunchController::decideLaunchMode()
     }
 
     // Offline accounts are allowed to play freely, like a full Microsoft account.
+    // Respect an explicit offline launch request (--offline or offline mode).
     if (m_accountToUse->accountType() == AccountType::Offline) {
-        m_actualLaunchMode = LaunchMode::Normal;
+        m_actualLaunchMode = m_wantedLaunchMode == LaunchMode::Offline ? LaunchMode::Offline : LaunchMode::Normal;
         return LaunchDecision::Continue;
     }
 
@@ -151,14 +149,8 @@ LaunchDecision LaunchController::decideLaunchMode()
 
     if (state == AccountState::Working) {
         // refresh is in progress, we need to wait for it to finish to proceed.
-        ProgressDialog progDialog(m_parentWidget);
-        progDialog.setSkipButton(true, tr("Abort"));
-
-        // TODO: this relies on tasks' synchronous signal dispatching nature
-        // TODO: meaning currentTask can't complete and become null while this code is running
-        // TODO: this code will produce a race condition when tasks become fully async
         auto task = accountToCheck->currentTask();
-        progDialog.execWithTask(task.get());
+        QmlPromptDialog::runTask(m_parentWidget, task.get(), tr("Signing in"), tr("Abort"));
 
         if (task->getState() == State::AbortedByUser) {
             return LaunchDecision::Abort;
@@ -227,14 +219,11 @@ QString LaunchController::askOfflineName(const QString& playerName, bool* ok)
     const QString lastOfflinePlayerName = APPLICATION->settings()->get("LastOfflinePlayerName").toString();
     QString usedname = lastOfflinePlayerName.isEmpty() ? playerName : lastOfflinePlayerName;
 
-    ChooseOfflineNameDialog dialog(message, m_parentWidget);
-    dialog.setWindowTitle(title);
-    dialog.setUsername(usedname);
-    if (dialog.exec() != QDialog::Accepted) {
+    if (!QmlPromptDialog::askText(m_parentWidget, title, message.trimmed(), tr("Player name"), tr("Username"), usedname,
+                                  &usedname)) {
         return {};
     }
 
-    usedname = dialog.getUsername();
     APPLICATION->settings()->set("LastOfflinePlayerName", usedname);
 
     if (ok != nullptr) {
@@ -279,7 +268,7 @@ void LaunchController::login()
     if (m_accountToUse->accountType() != AccountType::Offline) {
         if (m_actualLaunchMode == LaunchMode::Normal && !m_accountToUse->hasProfile()) {
             // Now handle setting up a profile name here...
-            if (ProfileSetupDialog dialog(m_accountToUse, m_parentWidget); dialog.exec() != QDialog::Accepted) {
+            if (!QmlPromptDialog::setupProfile(m_parentWidget, m_accountToUse)) {
                 emitAborted();
                 return;
             }
@@ -304,23 +293,14 @@ void LaunchController::login()
 
 bool LaunchController::reauthenticateAccount(const MinecraftAccountPtr& account, const QString& reason)
 {
-    auto button = QMessageBox::warning(
+    const bool reauthenticate = QmlPromptDialog::confirm(
         m_parentWidget, tr("Account refresh failed"), tr("%1. Do you want to reauthenticate this account?").arg(reason),
-        QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No, QMessageBox::StandardButton::Yes);
-    if (button == QMessageBox::StandardButton::Yes) {
-        auto* accounts = APPLICATION->accounts();
-        const bool isDefault = accounts->defaultAccount() == account;
-        if (account->accountType() == AccountType::MSA) {
-            auto newAccount = MSALoginDialog::newAccount(m_parentWidget);
-
-            if (newAccount != nullptr) {
-                accounts->removeAccount(accounts->index(accounts->findAccountByProfileId(account->profileId())));
-                accounts->addAccount(newAccount);
-
-                if (isDefault) {
-                    accounts->setDefaultAccount(newAccount);
-                }
-
+        tr("Reauthenticate"), tr("Cancel"));
+    if (reauthenticate) {
+        const AccountType type = account->accountType();
+        if (type == AccountType::MSA || type == AccountType::Ely) {
+            const QString provider = type == AccountType::Ely ? QStringLiteral("ely") : QStringLiteral("msa");
+            if (QmlSignInDialog::signIn(m_parentWidget, provider)) {
                 if (m_accountToUse == account) {
                     m_accountToUse = nullptr;
                     decideAccount();
@@ -339,7 +319,7 @@ void LaunchController::launchInstance()
     Q_ASSERT(m_session.get() != nullptr);
 
     if (!m_instance->reloadSettings()) {
-        QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Couldn't load the instance profile."));
+        QmlPromptDialog::information(m_parentWidget, tr("Error!"), tr("Couldn't load the instance profile."));
         emitFailed(tr("Couldn't load the instance profile."));
         return;
     }
@@ -395,37 +375,27 @@ void LaunchController::readyForLaunch()
     if (!m_profiler->check(&error)) {
         m_launcher->abort();
         emitFailed("Profiler startup failed!");
-        QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Profiler check for %1 failed: %2").arg(m_profiler->name(), error));
+        QmlPromptDialog::information(m_parentWidget, tr("Error!"),
+                                     tr("Profiler check for %1 failed: %2").arg(m_profiler->name(), error));
         return;
     }
     BaseProfiler* profilerInstance = m_profiler->createProfiler(m_launcher->instance(), this);
 
     connect(profilerInstance, &BaseProfiler::readyToLaunch, this, [this](const QString& message) {
-        QMessageBox msg(m_parentWidget);
-        msg.setText(tr("The game launch is delayed until you press the "
-                       "button. This is the right time to setup the profiler, as the "
-                       "profiler server is running now.\n\n%1")
-                        .arg(message));
-        msg.setWindowTitle(tr("Waiting."));
-        msg.setIcon(QMessageBox::Information);
-        msg.setCheckBox(new QCheckBox(tr("Disable profiler on next launch"), &msg));
-        msg.addButton(tr("&Launch"), QMessageBox::AcceptRole);
-        msg.exec();
+        const bool disableProfiler = QmlPromptDialog::acknowledge(
+            m_parentWidget, tr("Waiting."),
+            tr("The game launch is delayed until you press the button. This is the right time to set up the profiler, "
+               "as the profiler server is running now.\n\n%1")
+                .arg(message),
+            tr("Disable profiler on next launch"));
 
-        if (msg.checkBox()->isChecked()) {
+        if (disableProfiler)
             m_launcher->instance()->settings()->set("Profiler", "");
-        }
 
         m_launcher->proceed();
     });
     connect(profilerInstance, &BaseProfiler::abortLaunch, this, [this](const QString& message) {
-        QMessageBox msg;
-        msg.setText(tr("Couldn't start the profiler: %1").arg(message));
-        msg.setWindowTitle(tr("Error"));
-        msg.setIcon(QMessageBox::Critical);
-        msg.addButton(QMessageBox::Ok);
-        msg.setModal(true);
-        msg.exec();
+        QmlPromptDialog::information(m_parentWidget, tr("Error"), tr("Couldn't start the profiler: %1").arg(message));
         m_launcher->abort();
         emitFailed("Profiler startup failed!");
     });
@@ -447,10 +417,8 @@ void LaunchController::onFailed(QString reason)
 
 void LaunchController::onProgressRequested(Task* task) const
 {
-    ProgressDialog progDialog(m_parentWidget);
-    progDialog.setSkipButton(true, tr("Abort"));
     m_launcher->proceed();
-    progDialog.execWithTask(task);
+    QmlPromptDialog::runTask(m_parentWidget, task, tr("Progress"), tr("Abort"));
 }
 
 bool LaunchController::abort()
@@ -461,12 +429,11 @@ bool LaunchController::abort()
     if (!m_launcher->canAbort()) {
         return false;
     }
-    auto response = CustomMessageBox::selectable(m_parentWidget, tr("Kill Minecraft?"),
-                                                 tr("This can cause the instance to get corrupted and should only be used if Minecraft "
-                                                    "is frozen for some reason"),
-                                                 QMessageBox::Question, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes)
-                        ->exec();
-    if (response == QMessageBox::Yes) {
+    const bool kill = QmlPromptDialog::confirm(
+        m_parentWidget, tr("Kill Minecraft?"),
+        tr("This can cause the instance to get corrupted and should only be used if Minecraft is frozen for some reason"),
+        tr("Kill"), tr("Cancel"), true);
+    if (kill) {
         return m_launcher->abort();
     }
     return false;

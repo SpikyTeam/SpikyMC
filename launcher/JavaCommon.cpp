@@ -35,7 +35,7 @@
 
 #include "JavaCommon.h"
 #include "java/JavaUtils.h"
-#include "ui/dialogs/CustomMessageBox.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 #include <QRegularExpression>
 
@@ -50,7 +50,7 @@ bool JavaCommon::checkJVMArgs(QString jvmargs, QWidget* parent)
             "or \"-Xms\").\n"
             "There are dedicated boxes for these in the settings (Java tab, in the Memory group at the top).\n"
             "This message will be displayed until you remove them from the JVM arguments.");
-        CustomMessageBox::selectable(parent, QObject::tr("JVM arguments warning"), warnStr, QMessageBox::Warning)->exec();
+        QmlPromptDialog::information(parent, QObject::tr("JVM arguments warning"), warnStr);
         return false;
     }
     // block lunacy with passing required version to the JVM
@@ -59,7 +59,7 @@ bool JavaCommon::checkJVMArgs(QString jvmargs, QWidget* parent)
             "You tried to pass required Java version argument to the JVM (using \"-version:xxx\"). This is not safe and will not be "
             "allowed.\n"
             "This message will be displayed until you remove this from the JVM arguments.");
-        CustomMessageBox::selectable(parent, QObject::tr("JVM arguments warning"), warnStr, QMessageBox::Warning)->exec();
+        QmlPromptDialog::information(parent, QObject::tr("JVM arguments warning"), warnStr);
         return false;
     }
     return true;
@@ -67,44 +67,33 @@ bool JavaCommon::checkJVMArgs(QString jvmargs, QWidget* parent)
 
 void JavaCommon::javaWasOk(QWidget* parent, const JavaChecker::Result& result)
 {
-    QString text;
-    text += QObject::tr(
-                "Java test succeeded!<br />Platform reported: %1<br />Java version "
-                "reported: %2<br />Java vendor "
-                "reported: %3<br />")
-                .arg(result.realPlatform, result.javaVersion.toString(), result.javaVendor);
-    if (result.errorLog.size()) {
-        auto htmlError = result.errorLog;
-        htmlError.replace('\n', "<br />");
-        text += QObject::tr("<br />Warnings:<br /><font color=\"orange\">%1</font>").arg(htmlError);
-    }
-    CustomMessageBox::selectable(parent, QObject::tr("Java test success"), text, QMessageBox::Information)->show();
+    QString text = QObject::tr(
+        "Java test succeeded!\nPlatform reported: %1\nJava version reported: %2\nJava vendor reported: %3")
+                       .arg(result.realPlatform, result.javaVersion.toString(), result.javaVendor);
+    if (!result.errorLog.isEmpty())
+        text += QObject::tr("\n\nWarnings:\n%1").arg(result.errorLog);
+    QmlPromptDialog::information(parent, QObject::tr("Java test success"), text);
 }
 
 void JavaCommon::javaArgsWereBad(QWidget* parent, const JavaChecker::Result& result)
 {
-    auto htmlError = result.errorLog;
-    QString text;
-    htmlError.replace('\n', "<br />");
-    text += QObject::tr("The specified Java binary didn't work with the arguments you provided:<br />");
-    text += QString("<font color=\"red\">%1</font>").arg(htmlError);
-    CustomMessageBox::selectable(parent, QObject::tr("Java test failure"), text, QMessageBox::Warning)->show();
+    QString text = QObject::tr("The specified Java binary didn't work with the arguments you provided:\n");
+    text += result.errorLog;
+    QmlPromptDialog::information(parent, QObject::tr("Java test failure"), text);
 }
 
 void JavaCommon::javaBinaryWasBad(QWidget* parent, const JavaChecker::Result& result)
 {
-    QString text;
-    text += QObject::tr(
-        "The specified Java binary didn't work.<br />You should press 'Detect', "
-        "or set the path to the Java executable.<br />");
-    CustomMessageBox::selectable(parent, QObject::tr("Java test failure"), text, QMessageBox::Warning)->show();
+    Q_UNUSED(result)
+    QmlPromptDialog::information(parent, QObject::tr("Java test failure"),
+                                 QObject::tr("The specified Java binary didn't work.\n"
+                                             "You should press 'Detect', or set the path to the Java executable."));
 }
 
 void JavaCommon::javaCheckNotFound(QWidget* parent)
 {
-    QString text;
-    text += QObject::tr("Java checker library could not be found. Please check your installation.");
-    CustomMessageBox::selectable(parent, QObject::tr("Java test failure"), text, QMessageBox::Warning)->show();
+    QmlPromptDialog::information(parent, QObject::tr("Java test failure"),
+                                 QObject::tr("Java checker library could not be found. Please check your installation."));
 }
 
 void JavaCommon::TestCheck::run()

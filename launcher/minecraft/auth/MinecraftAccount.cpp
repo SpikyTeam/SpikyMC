@@ -181,6 +181,7 @@ void MinecraftAccount::authFailed(QString reason)
             } else {
                 data.yggdrasilToken.token = QString();
                 data.yggdrasilToken.validity = Validity::None;
+                data.yggdrasilToken.extra.remove(QStringLiteral("clientToken"));
                 data.validity_ = Validity::None;
             }
             emit changed();

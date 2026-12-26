@@ -3,7 +3,9 @@
 #include <QNetworkRequest>
 
 #include "minecraft/auth/AccountData.h"
+#include "minecraft/auth/steps/ElyAuthenticateStep.h"
 #include "minecraft/auth/steps/ElyDeviceCodeStep.h"
+#include "minecraft/auth/steps/ElyRefreshStep.h"
 #include "minecraft/auth/steps/ElyStep.h"
 #include "minecraft/auth/steps/ElyYggdrasilTokenStep.h"
 #include "minecraft/auth/steps/GetSkinStep.h"
@@ -39,17 +41,24 @@ AuthFlow::AuthFlow(AccountData* data, Action action) : Task(), m_data(data)
         m_steps.append(makeShared<MinecraftProfileStep>(m_data));
         m_steps.append(makeShared<GetSkinStep>(m_data));
     } else if (data->type == AccountType::Ely) {
-        if (action == Action::DeviceCode) {
+        if (action == Action::ElyCredentials) {
+            m_steps.append(makeShared<ElyAuthenticateStep>(m_data));
+        } else if (action == Action::DeviceCode) {
             auto oauthStep = makeShared<ElyDeviceCodeStep>(m_data);
             connect(oauthStep.get(), &ElyDeviceCodeStep::authorizeWithBrowser, this, &AuthFlow::authorizeWithBrowserWithExtra);
             connect(this, &Task::aborted, oauthStep.get(), &ElyDeviceCodeStep::abort);
             m_steps.append(oauthStep);
+            m_steps.append(makeShared<ElyYggdrasilTokenStep>(m_data));
+        } else if (action == Action::Refresh &&
+                   !m_data->yggdrasilToken.token.isEmpty() &&
+                   !m_data->yggdrasilToken.extra.value(QStringLiteral("clientToken")).toString().isEmpty()) {
+            m_steps.append(makeShared<ElyRefreshStep>(m_data));
         } else {
             auto oauthStep = makeShared<ElyStep>(m_data, action == Action::Refresh);
             connect(oauthStep.get(), &ElyStep::authorizeWithBrowser, this, &AuthFlow::authorizeWithBrowser);
             m_steps.append(oauthStep);
+            m_steps.append(makeShared<ElyYggdrasilTokenStep>(m_data));
         }
-        m_steps.append(makeShared<ElyYggdrasilTokenStep>(m_data));
         m_steps.append(makeShared<MinecraftProfileStepEly>(m_data));
         m_steps.append(makeShared<GetSkinStep>(m_data));
     }

@@ -1,5 +1,5 @@
 #include "ResourceFolderModel.h"
-#include <QMessageBox>
+#include <QApplication>
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -27,7 +27,7 @@
 #include "settings/Setting.h"
 #include "tasks/SequentialTask.h"
 #include "tasks/Task.h"
-#include "ui/dialogs/CustomMessageBox.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 ResourceFolderModel::ResourceFolderModel(const QDir& dir, MinecraftInstance* instance, bool isIndexed, bool createDir, QObject* parent)
     : QAbstractListModel(parent), m_dir(dir), m_instance(instance), m_watcher(this), m_isIndexed(isIndexed)
@@ -273,23 +273,25 @@ void ResourceFolderModel::deleteMetadata(const QModelIndexList& indexes)
 
 bool ResourceFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAction action)
 {
-    if (m_instance != nullptr && m_instance->isRunning()) {
-        auto response =
-            CustomMessageBox::selectable(nullptr, tr("Confirm toggle"),
-                                         tr("If you enable/disable this resource while the game is running it may crash your game.\n"
-                                            "Are you sure you want to do this?"),
-                                         QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                ->exec();
-
-        if (response != QMessageBox::Yes) {
-            return false;
-        }
-    }
-
     if (indexes.isEmpty()) {
         return true;
     }
+    const auto resources = m_resources;
+    if (!confirmResourceChange() || resources != m_resources)
+        return false;
+    return applyResourceChange(indexes, action);
+}
 
+bool ResourceFolderModel::confirmResourceChange() const
+{
+    return !m_instance || !m_instance->isRunning() ||
+           QmlPromptDialog::confirm(QApplication::activeWindow(), tr("Change resources?"),
+                                    tr("Enabling or disabling resources while the game is running may cause it to crash."),
+                                    tr("Continue"), tr("Cancel"));
+}
+
+bool ResourceFolderModel::applyResourceChange(const QModelIndexList& indexes, EnableAction action)
+{
     bool succeeded = true;
     for (const auto& idx : indexes) {
         if (!validateIndex(idx) || idx.column() != 0) {

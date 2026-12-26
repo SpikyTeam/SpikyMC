@@ -1499,9 +1499,7 @@ void MainWindow::on_actionCreateInstanceShortcut_triggered()
         return;
 
     CreateShortcutDialog shortcutDlg(m_selectedInstance, this);
-    if (!shortcutDlg.exec())
-        return;
-    shortcutDlg.createShortcut();
+    shortcutDlg.exec();
 }
 
 void MainWindow::taskEnd()

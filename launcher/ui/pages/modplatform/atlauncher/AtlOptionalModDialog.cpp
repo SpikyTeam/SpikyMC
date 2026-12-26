@@ -34,10 +34,8 @@
  */
 
 #include "AtlOptionalModDialog.h"
-#include "ui_AtlOptionalModDialog.h"
-
-#include <QInputDialog>
-#include <QMessageBox>
+#include "ui/qml/QmlPromptDialog.h"
+#include "ui/qml/QmlTypes.h"
 #include "Application.h"
 #include "BuildConfig.h"
 #include "Json.h"
@@ -45,10 +43,10 @@
 
 #include "net/ApiRequest.h"
 
-AtlOptionalModListModel::AtlOptionalModListModel(QWidget* parent,
+AtlOptionalModListModel::AtlOptionalModListModel(QDialog* parent,
                                                  const ATLauncher::PackVersion& version,
                                                  QList<ATLauncher::VersionMod> mods)
-    : QAbstractListModel(parent), m_version(version), m_mods(mods)
+    : QAbstractListModel(parent), m_dialog(parent), m_version(version), m_mods(std::move(mods))
 {
     // fill mod index
     for (int i = 0; i < m_mods.size(); i++) {
@@ -59,8 +57,8 @@ AtlOptionalModListModel::AtlOptionalModListModel(QWidget* parent,
     // set initial state
     for (int i = 0; i < m_mods.size(); i++) {
         auto mod = m_mods.at(i);
-        m_selection[mod.name] = false;
-        setMod(mod, i, mod.selected, false);
+        if (mod.selected)
+            setMod(mod, i, true, false);
     }
 }
 
@@ -82,83 +80,50 @@ int AtlOptionalModListModel::rowCount(const QModelIndex& parent) const
     return parent.isValid() ? 0 : m_mods.size();
 }
 
-int AtlOptionalModListModel::columnCount(const QModelIndex& parent) const
+QHash<int, QByteArray> AtlOptionalModListModel::roleNames() const
 {
-    // Enabled, Name, Description
-    return parent.isValid() ? 0 : 3;
+    return { { NameRole, "modName" }, { DescriptionRole, "description" }, { SelectedRole, "chosen" },
+             { RecommendedRole, "recommended" }, { ColorRole, "accent" }, { HiddenRole, "hiddenMod" } };
 }
 
 QVariant AtlOptionalModListModel::data(const QModelIndex& index, int role) const
 {
-    auto row = index.row();
-    auto mod = m_mods.at(row);
-
-    if (role == Qt::DisplayRole) {
-        if (index.column() == NameColumn) {
-            return mod.name;
+    if (!index.isValid() || index.row() >= m_mods.size())
+        return {};
+    const auto& mod = m_mods.at(index.row());
+    switch (role) {
+        case NameRole: return mod.name;
+        case DescriptionRole: return mod.description;
+        case SelectedRole: return m_selection.value(mod.name);
+        case RecommendedRole: return mod.recommended;
+        case HiddenRole: return mod.effectively_hidden;
+        case ColorRole: {
+            const QColor color("#" + m_version.colours.value(mod.colour));
+            return color.isValid() ? color.name() : QString();
         }
-        if (index.column() == DescriptionColumn) {
-            return mod.description;
-        }
-    } else if (role == Qt::ToolTipRole) {
-        if (index.column() == DescriptionColumn) {
-            return mod.description;
-        }
-    } else if (role == Qt::ForegroundRole) {
-        if (!mod.colour.isEmpty() && m_version.colours.contains(mod.colour)) {
-            return QColor(QString("#%1").arg(m_version.colours[mod.colour]));
-        }
-    } else if (role == Qt::CheckStateRole) {
-        if (index.column() == EnabledColumn) {
-            return m_selection[mod.name] ? Qt::Checked : Qt::Unchecked;
-        }
+        default: return {};
     }
-
-    return {};
 }
 
-bool AtlOptionalModListModel::setData(const QModelIndex& index, [[maybe_unused]] const QVariant& value, int role)
+void AtlOptionalModListModel::install()
 {
-    if (role == Qt::CheckStateRole) {
-        auto row = index.row();
-        auto mod = m_mods.at(row);
-
-        toggleMod(mod, row);
-        return true;
-    }
-
-    return false;
+    if (!loading())
+        m_dialog->accept();
 }
 
-QVariant AtlOptionalModListModel::headerData(int section, Qt::Orientation orientation, int role) const
+void AtlOptionalModListModel::cancel()
 {
-    if (role == Qt::DisplayRole && orientation == Qt::Horizontal) {
-        switch (section) {
-            case EnabledColumn:
-                return QString();
-            case NameColumn:
-                return QString("Name");
-            case DescriptionColumn:
-                return QString("Description");
-        }
-    }
-
-    return {};
-}
-
-Qt::ItemFlags AtlOptionalModListModel::flags(const QModelIndex& index) const
-{
-    auto flags = QAbstractListModel::flags(index);
-    if (index.isValid() && index.column() == EnabledColumn) {
-        flags |= Qt::ItemIsUserCheckable;
-    }
-    return flags;
+    m_dialog->reject();
 }
 
 void AtlOptionalModListModel::useShareCode(const QString& code)
 {
+    if (loading() || code.trimmed().isEmpty())
+        return;
+    m_error.clear();
     m_jobPtr.reset(new NetJob("Atl::Request", APPLICATION->network()));
-    auto url = QString(BuildConfig.ATL_API_BASE_URL + "share-codes/" + code);
+    emit requestChanged();
+    auto url = BuildConfig.ATL_API_BASE_URL + "share-codes/" + QString::fromLatin1(QUrl::toPercentEncoding(code.trimmed()));
     auto [action, response] = Net::ApiRequest::makeByteArray(QUrl(url));
     m_jobPtr->addNetAction(action);
 
@@ -176,8 +141,7 @@ void AtlOptionalModListModel::shareCodeSuccess(QByteArray* responsePtr)
 
     auto doc = Json::requireDocument(responseData);
     if (!doc) {
-        qWarning() << "Error while parsing JSON response from ATL:" << doc.error();
-        qWarning() << responseData;
+        shareCodeFailure(doc.error());
         return;
     }
     auto obj = doc->object();
@@ -185,73 +149,78 @@ void AtlOptionalModListModel::shareCodeSuccess(QByteArray* responsePtr)
     ATLauncher::ShareCodeResponse response;
     auto result = ATLauncher::loadShareCodeResponse(response, obj);
     if (!result) {
-        qDebug() << QString::fromUtf8(responseData);
-        qWarning() << "Error while reading response from ATLauncher:" << result.error();
+        shareCodeFailure(result.error());
         return;
     }
 
     if (response.error) {
-        // fixme: plumb in an error message
-        qWarning() << "ATLauncher API Response Error" << response.message;
+        shareCodeFailure(response.message);
         return;
     }
 
-    // FIXME: verify pack and version, error if not matching.
-
-    // Clear the current selection
-    for (const auto& mod : m_mods) {
-        m_selection[mod.name] = false;
+    if (!response.data.version.isEmpty() && !m_version.version.isEmpty() && response.data.version != m_version.version) {
+        shareCodeFailure(tr("This code is for version %1.").arg(response.data.version));
+        return;
     }
-
-    // Make the selections, as per the share code.
+    QStringList names;
     for (const auto& mod : response.data.mods) {
-        m_selection[mod.name] = mod.selected;
+        if (mod.selected)
+            names.append(mod.name);
     }
-
-    emit dataChanged(AtlOptionalModListModel::index(0, EnabledColumn), AtlOptionalModListModel::index(m_mods.size() - 1, EnabledColumn));
+    replaceSelection(names);
+    emit requestChanged();
 }
 
-void AtlOptionalModListModel::shareCodeFailure([[maybe_unused]] const QString& reason)
+void AtlOptionalModListModel::shareCodeFailure(const QString& reason)
 {
     m_jobPtr.reset();
-
-    // fixme: plumb in an error message
+    m_error = tr("Could not apply the share code: %1").arg(reason);
+    emit requestChanged();
 }
 
 void AtlOptionalModListModel::selectRecommended()
 {
-    for (const auto& mod : m_mods) {
-        m_selection[mod.name] = mod.recommended;
-    }
-
-    emit dataChanged(AtlOptionalModListModel::index(0, EnabledColumn), AtlOptionalModListModel::index(m_mods.size() - 1, EnabledColumn));
+    QStringList names;
+    for (const auto& mod : std::as_const(m_mods))
+        if (mod.recommended)
+            names.append(mod.name);
+    replaceSelection(names);
 }
 
 void AtlOptionalModListModel::clearAll()
 {
-    for (const auto& mod : m_mods) {
-        m_selection[mod.name] = false;
-    }
-
-    emit dataChanged(AtlOptionalModListModel::index(0, EnabledColumn), AtlOptionalModListModel::index(m_mods.size() - 1, EnabledColumn));
+    replaceSelection({});
 }
 
-void AtlOptionalModListModel::toggleMod(const ATLauncher::VersionMod& mod, int index)
+void AtlOptionalModListModel::replaceSelection(const QStringList& names)
 {
+    m_selection.clear();
+    m_dependents.clear();
+    for (const auto& name : names) {
+        const int row = m_index.value(name, -1);
+        if (row >= 0)
+            setMod(m_mods.at(row), row, true, false);
+    }
+    if (!m_mods.isEmpty())
+        emit dataChanged(index(0), index(m_mods.size() - 1), { SelectedRole });
+}
+
+void AtlOptionalModListModel::toggle(int row)
+{
+    if (loading() || row < 0 || row >= m_mods.size())
+        return;
+    const auto& mod = m_mods.at(row);
     auto enable = !m_selection[mod.name];
 
     // If there is a warning for the mod, display that first (if we would be enabling the mod)
     if (enable && !mod.warning.isEmpty() && m_version.warnings.contains(mod.warning)) {
-        auto message = QString("%1<br><br>%2").arg(m_version.warnings[mod.warning], tr("Are you sure that you want to enable this mod?"));
-
-        // fixme: avoid casting here
-        auto result = QMessageBox::warning((QWidget*)this->parent(), tr("Warning"), message, QMessageBox::Yes | QMessageBox::No);
-        if (result != QMessageBox::Yes) {
+        if (!QmlPromptDialog::confirm(m_dialog, tr("Enable %1?").arg(mod.name), m_version.warnings.value(mod.warning),
+                                      tr("Enable"), tr("Cancel"))) {
             return;
         }
     }
 
-    setMod(mod, index, enable);
+    setMod(mod, row, enable);
 }
 
 void AtlOptionalModListModel::setMod(const ATLauncher::VersionMod& mod, int index, bool enable, bool shouldEmit)
@@ -275,7 +244,9 @@ void AtlOptionalModListModel::setMod(const ATLauncher::VersionMod& mod, int inde
     }
 
     for (const auto& dependencyName : mod.depends) {
-        auto dependencyIndex = m_index[dependencyName];
+        auto dependencyIndex = m_index.value(dependencyName, -1);
+        if (dependencyIndex < 0)
+            continue;
         auto dependencyMod = m_mods.at(dependencyIndex);
 
         // enable/disable dependencies
@@ -286,7 +257,7 @@ void AtlOptionalModListModel::setMod(const ATLauncher::VersionMod& mod, int inde
         // if the dependency is 'effectively hidden', then track which mods
         // depend on it - so we can efficiently disable it when no more dependents
         // depend on it.
-        auto dependents = m_dependents[dependencyName];
+        auto& dependents = m_dependents[dependencyName];
 
         if (enable) {
             dependents.append(mod.name);
@@ -312,50 +283,15 @@ void AtlOptionalModListModel::setMod(const ATLauncher::VersionMod& mod, int inde
     }
 
     if (shouldEmit) {
-        emit dataChanged(AtlOptionalModListModel::index(index, EnabledColumn), AtlOptionalModListModel::index(index, EnabledColumn));
+        emit dataChanged(this->index(index), this->index(index), { SelectedRole });
     }
 }
 
 AtlOptionalModDialog::AtlOptionalModDialog(QWidget* parent, const ATLauncher::PackVersion& version, QList<ATLauncher::VersionMod> mods)
-    : QDialog(parent), ui(new Ui::AtlOptionalModDialog)
+    : QDialog(parent), listModel(new AtlOptionalModListModel(this, version, std::move(mods)))
 {
-    ui->setupUi(this);
-
-    listModel = new AtlOptionalModListModel(this, version, mods);
-    ui->treeView->setModel(listModel);
-
-    ui->treeView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    ui->treeView->header()->setSectionResizeMode(AtlOptionalModListModel::NameColumn, QHeaderView::ResizeToContents);
-    ui->treeView->header()->setSectionResizeMode(AtlOptionalModListModel::DescriptionColumn, QHeaderView::Stretch);
-
-    connect(ui->shareCodeButton, &QPushButton::clicked, this, &AtlOptionalModDialog::useShareCode);
-    connect(ui->selectRecommendedButton, &QPushButton::clicked, listModel, &AtlOptionalModListModel::selectRecommended);
-    connect(ui->clearAllButton, &QPushButton::clicked, listModel, &AtlOptionalModListModel::clearAll);
-    connect(ui->installButton, &QPushButton::clicked, this, &QDialog::accept);
-}
-
-AtlOptionalModDialog::~AtlOptionalModDialog()
-{
-    delete ui;
-}
-
-void AtlOptionalModDialog::useShareCode()
-{
-    bool ok;
-    auto shareCode = QInputDialog::getText(this, tr("Select a share code"), tr("Share code:"), QLineEdit::Normal, "", &ok);
-
-    if (!ok) {
-        // If the user cancels the dialog, we don't need to show any error dialogs.
-        return;
-    }
-
-    if (shareCode.isEmpty()) {
-        QMessageBox box;
-        box.setIcon(QMessageBox::Warning);
-        box.setText(tr("No share code specified!"));
-        box.exec();
-        return;
-    }
-
-    listModel->useShareCode(shareCode);
+    setWindowTitle(tr("Optional mods"));
+    setMinimumSize(520, 440);
+    resize(740, 600);
+    setupMd3Dialog(this, "AtlModsPrompt.qml", "atlMods", listModel);
 }

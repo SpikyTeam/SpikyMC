@@ -41,34 +41,29 @@
 #include "modplatform/atlauncher/ATLPackManifest.h"
 #include "net/NetJob.h"
 
-namespace Ui {
-class AtlOptionalModDialog;
-}
-
 class AtlOptionalModListModel : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(bool loading READ loading NOTIFY requestChanged)
+    Q_PROPERTY(QString error MEMBER m_error NOTIFY requestChanged)
 
    public:
-    enum Columns {
-        EnabledColumn = 0,
-        NameColumn,
-        DescriptionColumn,
-    };
+    enum Roles { NameRole = Qt::UserRole + 1, DescriptionRole, SelectedRole, RecommendedRole, ColorRole, HiddenRole };
 
-    AtlOptionalModListModel(QWidget* parent, const ATLauncher::PackVersion& version, QList<ATLauncher::VersionMod> mods);
+    AtlOptionalModListModel(QDialog* parent, const ATLauncher::PackVersion& version, QList<ATLauncher::VersionMod> mods);
 
     QList<QString> getResult();
 
     int rowCount(const QModelIndex& parent) const override;
-    int columnCount(const QModelIndex& parent) const override;
-
+    QHash<int, QByteArray> roleNames() const override;
     QVariant data(const QModelIndex& index, int role) const override;
-    bool setData(const QModelIndex& index, const QVariant& value, int role) override;
-    QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
+    bool loading() const { return bool(m_jobPtr); }
+    Q_INVOKABLE void useShareCode(const QString& code);
+    Q_INVOKABLE void toggle(int row);
+    Q_INVOKABLE void install();
+    Q_INVOKABLE void cancel();
 
-    Qt::ItemFlags flags(const QModelIndex& index) const override;
-
-    void useShareCode(const QString& code);
+   signals:
+    void requestChanged();
 
    public slots:
     void shareCodeSuccess(QByteArray* responsePtr);
@@ -78,11 +73,13 @@ class AtlOptionalModListModel : public QAbstractListModel {
     void clearAll();
 
    private:
-    void toggleMod(const ATLauncher::VersionMod& mod, int index);
+    void replaceSelection(const QStringList& names);
     void setMod(const ATLauncher::VersionMod& mod, int index, bool enable, bool shouldEmit = true);
 
    private:
     NetJob::Ptr m_jobPtr;
+    QString m_error;
+    QDialog* m_dialog;
 
     ATLauncher::PackVersion m_version;
     QList<ATLauncher::VersionMod> m_mods;
@@ -97,14 +94,8 @@ class AtlOptionalModDialog : public QDialog {
 
    public:
     AtlOptionalModDialog(QWidget* parent, const ATLauncher::PackVersion& version, QList<ATLauncher::VersionMod> mods);
-    ~AtlOptionalModDialog() override;
-
     QList<QString> getResult() { return listModel->getResult(); }
 
-    void useShareCode();
-
    private:
-    Ui::AtlOptionalModDialog* ui;
-
     AtlOptionalModListModel* listModel;
 };

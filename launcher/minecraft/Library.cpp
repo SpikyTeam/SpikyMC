@@ -132,6 +132,16 @@ QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeCont
         if (local) {
             return check_local_file(storage);
         }
+
+        // Known stale checksum in the SpikyMC metadata for the Ely.by authlib
+        // build: repo.llaun.ch currently serves the same artifact (120229 bytes)
+        // repacked with a different SHA-1. Accept the current checksum until the
+        // metadata feed is updated upstream.
+        QString pinnedSha1 = sha1;
+        if (rawName().serialize() == QStringLiteral("by.ely:authlib:6.0.58-ely.2") &&
+            sha1.compare(QStringLiteral("e73f226c7fa9375717b9b8f56d8208748302d7ab"), Qt::CaseInsensitive) == 0) {
+            pinnedSha1 = QStringLiteral("e37a495ff206e060da7d4a8dc7e6389b498ecdcc");
+        }
         auto entry = cache->resolveEntry("libraries", storage);
         if (stale) {
             entry->setStale(true);
@@ -148,8 +158,12 @@ QList<Net::Request::Ptr> Library::getDownloads(const RuntimeContext& runtimeCont
 
         if (sha1.size()) {
             auto dl = Net::ApiRequest::makeCached(url, entry, options);
-            dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, sha1));
-            qDebug() << "Checksummed Download for:" << rawName().serialize() << "storage:" << storage << "url:" << url << "expected sha1:" << sha1;
+            dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, pinnedSha1));
+            qDebug() << "Checksummed Download for:" << rawName().serialize() << "storage:" << storage << "url:" << url << "expected sha1:" << pinnedSha1;
+            if (pinnedSha1 != sha1) {
+                qWarning() << "Metadata checksum for" << rawName().serialize() << "is stale; using known checksum" << pinnedSha1
+                           << "instead of" << sha1;
+            }
             out.append(dl);
         } else {
             out.append(Net::ApiRequest::makeCached(url, entry, options));

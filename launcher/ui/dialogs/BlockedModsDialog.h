@@ -26,14 +26,16 @@
 #pragma once
 
 #include <QDialog>
-#include <QList>
-#include <QString>
-
 #include <QFileSystemWatcher>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
 
 #include "tasks/ConcurrentTask.h"
 
-class QPushButton;
+class QQuickWidget;
 
 struct BlockedMod {
     QString name;
@@ -46,52 +48,65 @@ struct BlockedMod {
     bool move = false;
 };
 
-QT_BEGIN_NAMESPACE
-namespace Ui {
-class BlockedModsDialog;
-}
-QT_END_NAMESPACE
-
 class BlockedModsDialog : public QDialog {
     Q_OBJECT
 
+    Q_PROPERTY(QString description READ description CONSTANT)
+    Q_PROPERTY(QVariantList mods READ mods NOTIFY modsChanged)
+    Q_PROPERTY(QStringList watchedFolders READ watchedFolders NOTIFY watchedFoldersChanged)
+    Q_PROPERTY(bool allMatched READ allMatched NOTIFY modsChanged)
+    Q_PROPERTY(int missingCount READ missingCount NOTIFY modsChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+
    public:
     BlockedModsDialog(QWidget* parent, const QString& title, const QString& text, QList<BlockedMod>& mods, QString hash_type = "sha1");
-
     ~BlockedModsDialog() override;
 
-   protected:
-    void dragEnterEvent(QDragEnterEvent* event) override;
-    void dropEvent(QDropEvent* event) override;
+    QString description() const { return m_description; }
+    QVariantList mods() const;
+    QStringList watchedFolders() const;
+    bool allMatched() const;
+    int missingCount() const;
+    bool busy() const;
 
-   protected slots:
-    void done(int r) override;
+    Q_INVOKABLE void openAll(bool missingOnly);
+    Q_INVOKABLE void openUrl(const QString& url);
+    Q_INVOKABLE void addDownloadFolder();
+    Q_INVOKABLE void addDroppedUrls(const QVariantList& urls);
+    Q_INVOKABLE void confirm();
+    Q_INVOKABLE void cancel();
+
+   signals:
+    void modsChanged();
+    void watchedFoldersChanged();
+    void busyChanged();
+
+   private slots:
+    void update();
+    void directoryChanged(const QString& path);
+    void hashTaskFinished();
 
    private:
-    Ui::BlockedModsDialog* ui;
+    void buildUi();
+    void setupWatch();
+    void watchPath(const QString& path, bool watch_recursive = false);
+    void scanPaths();
+    void scanPath(const QString& path, bool start_task);
+    void addHashTask(const QString& path);
+    void buildHashTask(const QString& path);
+    void checkMatchHash(const QString& hash, const QString& path);
+    void validateMatchedMods();
+    void runHashTask();
+    bool checkValidPath(const QString& path);
+
     QList<BlockedMod>& m_mods;
     QFileSystemWatcher m_watcher;
     shared_qobject_ptr<ConcurrentTask> m_hashingTask;
     QSet<QString> m_pendingHashPaths;
-    bool m_rehashPending;
+    bool m_rehashPending = false;
     QString m_hashType;
-
-    void openAll(bool missingOnly);
-    void addDownloadFolder();
-    void update();
-    void directoryChanged(QString path);
-    void setupWatch();
-    void watchPath(QString path, bool watch_recursive = false);
-    void scanPaths();
-    void scanPath(QString path, bool start_task);
-    void addHashTask(QString path);
-    void buildHashTask(QString path);
-    void checkMatchHash(QString hash, QString path);
-    void validateMatchedMods();
-    void runHashTask();
-    void hashTaskFinished();
-
-    bool checkValidPath(QString path);
+    QString m_description;
+    QQuickWidget* m_quick = nullptr;
 };
 
 QDebug operator<<(QDebug debug, const BlockedMod& m);

@@ -12,6 +12,17 @@ bool getBool(QJsonValue value, bool& out);
 bool parseXTokenResponse(QByteArray& data, Token& output, QString name);
 bool parseMojangResponse(QByteArray& data, Token& output);
 
+struct ElyYggdrasilResponse {
+    QString accessToken;
+    QString clientToken;
+    QString profileId;
+    QString profileName;
+    QString error;
+    QString errorMessage;
+};
+
+bool parseElyYggdrasilResponse(const QByteArray& data, ElyYggdrasilResponse& output);
+
 bool parseMinecraftProfile(QByteArray& data, MinecraftProfile& output);
 bool parseMinecraftProfileMojang(QByteArray& data, MinecraftProfile& output);
 bool parseMinecraftEntitlements(QByteArray& data, MinecraftEntitlement& output);

@@ -16,43 +16,32 @@
 #pragma once
 
 #include <QDialog>
+#include <QPointer>
+#include <QVariantList>
 
 class MinecraftInstance;
 
-namespace Ui {
-class CreateShortcutDialog;
-}
-
 class CreateShortcutDialog : public QDialog {
     Q_OBJECT
+    Q_PROPERTY(QString instanceName MEMBER m_name CONSTANT)
+    Q_PROPERTY(QString iconKey MEMBER m_icon CONSTANT)
+    Q_PROPERTY(QObject* icons MEMBER m_icons CONSTANT)
+    Q_PROPERTY(QVariantList destinations MEMBER m_destinations CONSTANT)
+    Q_PROPERTY(QVariantList worlds MEMBER m_worlds CONSTANT)
+    Q_PROPERTY(QVariantList accounts MEMBER m_accounts CONSTANT)
 
    public:
     explicit CreateShortcutDialog(MinecraftInstance* instance, QWidget* parent = nullptr);
-    ~CreateShortcutDialog();
-
-    void createShortcut();
-
-   private slots:
-    // Icon, target and name
-    void on_iconButton_clicked();
-
-    // Override account
-    void on_overrideAccountCheckbox_stateChanged(int state);
-
-    // Override target (world, server)
-    void on_targetCheckbox_stateChanged(int state);
-    void on_worldTarget_toggled(bool checked);
-    void on_serverTarget_toggled(bool checked);
-    void on_worldSelectionBox_currentIndexChanged(int index);
-    void on_serverAddressBox_textChanged(const QString& text);
+    ~CreateShortcutDialog() override;
+    Q_INVOKABLE void createShortcut(const QString& name, const QString& icon, int destination, int account,
+                                    int world, const QString& server);
 
    private:
-    // Data
-    Ui::CreateShortcutDialog* ui;
-    QString InstIconKey;
-    MinecraftInstance* m_instance;
-    bool m_QuickJoinSupported = false;
-
-    // Functions
-    void stateChanged();
+    QPointer<MinecraftInstance> m_instance;
+    QString m_name;
+    QString m_icon;
+    QObject* m_icons;
+    QVariantList m_destinations;
+    QVariantList m_worlds;
+    QVariantList m_accounts;
 };

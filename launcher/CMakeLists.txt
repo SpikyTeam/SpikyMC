@@ -219,12 +219,16 @@ set(MINECRAFT_SOURCES
     minecraft/auth/steps/MinecraftProfileStepEly.h
     minecraft/auth/steps/MSADeviceCodeStep.cpp
     minecraft/auth/steps/MSADeviceCodeStep.h
+    minecraft/auth/steps/ElyAuthenticateStep.cpp
+    minecraft/auth/steps/ElyAuthenticateStep.h
     minecraft/auth/steps/ElyDeviceCodeStep.cpp
     minecraft/auth/steps/ElyDeviceCodeStep.h
     minecraft/auth/steps/MSAStep.cpp
     minecraft/auth/steps/MSAStep.h
     minecraft/auth/steps/ElyStep.cpp
     minecraft/auth/steps/ElyStep.h
+    minecraft/auth/steps/ElyRefreshStep.cpp
+    minecraft/auth/steps/ElyRefreshStep.h
     minecraft/auth/steps/ElyYggdrasilTokenStep.cpp
     minecraft/auth/steps/ElyYggdrasilTokenStep.h
     minecraft/auth/steps/XboxAuthorizationStep.cpp
@@ -821,6 +825,82 @@ SET(LAUNCHER_SOURCES
     ui/ToolTipFilter.h
     ui/ToolTipFilter.cpp
 
+    # GUI - Material 3 QML interface
+    ui/qml/QmlMainWindow.h
+    ui/qml/QmlMainWindow.cpp
+    ui/qml/LauncherBridge.h
+    ui/qml/LauncherBridge.cpp
+    ui/qml/InstanceFilterModel.h
+    ui/qml/InstanceFilterModel.cpp
+    ui/qml/AccountListModel.h
+    ui/qml/AccountListModel.cpp
+    ui/qml/AccountController.h
+    ui/qml/AccountController.cpp
+    ui/qml/SkinController.h
+    ui/qml/SkinController.cpp
+    ui/qml/SkinListModel.h
+    ui/qml/SkinListModel.cpp
+    ui/qml/SkinPreview3D.h
+    ui/qml/SkinPreview3D.cpp
+    ui/qml/VersionListFilterModel.h
+    ui/qml/VersionListFilterModel.cpp
+    ui/qml/IconListModel.h
+    ui/qml/IconListModel.cpp
+    ui/qml/NewInstanceController.h
+    ui/qml/NewInstanceController.cpp
+    ui/qml/GlobalSettingsController.h
+    ui/qml/GlobalSettingsController.cpp
+    ui/qml/Md3Theme.h
+    ui/qml/Md3Theme.cpp
+    ui/qml/QmlTypes.h
+    ui/qml/QmlTypes.cpp
+    ui/qml/QmlInstanceWindow.h
+    ui/qml/QmlInstanceWindow.cpp
+    ui/qml/InstanceWindowController.h
+    ui/qml/InstanceWindowController.cpp
+    ui/qml/InstanceSettingsController.h
+    ui/qml/InstanceSettingsController.cpp
+    ui/qml/InstanceComponentModel.h
+    ui/qml/InstanceComponentModel.cpp
+    ui/qml/InstanceVersionController.h
+    ui/qml/InstanceVersionController.cpp
+    ui/qml/ResourceListModel.h
+    ui/qml/ResourceListModel.cpp
+    ui/qml/ModPlatformResultModel.h
+    ui/qml/ModPlatformResultModel.cpp
+    ui/qml/ResourceBrowserController.h
+    ui/qml/ResourceBrowserController.cpp
+    ui/qml/ModpackBrowserController.h
+    ui/qml/ModpackBrowserController.cpp
+    ui/qml/InstanceExportController.h
+    ui/qml/InstanceExportController.cpp
+    ui/qml/SetupWizardController.h
+    ui/qml/SetupWizardController.cpp
+    ui/qml/QmlSetupWizard.h
+    ui/qml/QmlSetupWizard.cpp
+    ui/qml/QmlPromptDialog.h
+    ui/qml/QmlPromptDialog.cpp
+    ui/qml/QmlSignInDialog.h
+    ui/qml/QmlSignInDialog.cpp
+    ui/qml/JavaSelectController.h
+    ui/qml/JavaSelectController.cpp
+    ui/qml/QmlJavaSelectDialog.h
+    ui/qml/QmlJavaSelectDialog.cpp
+    ui/qml/JavaInstallController.h
+    ui/qml/JavaInstallController.cpp
+    ui/qml/QmlJavaInstallDialog.h
+    ui/qml/QmlJavaInstallDialog.cpp
+    ui/qml/WorldListModel.h
+    ui/qml/WorldListModel.cpp
+    ui/qml/ServerListModel.h
+    ui/qml/ServerListModel.cpp
+    ui/qml/ScreenshotListModel.h
+    ui/qml/ScreenshotListModel.cpp
+    ui/qml/InstanceLogModel.h
+    ui/qml/InstanceLogModel.cpp
+    ui/qml/ImageProviders.h
+    ui/qml/ImageProviders.cpp
+
     # FIXME: maybe find a better home for this.
     FileIgnoreProxy.cpp
     FileIgnoreProxy.h
@@ -1188,6 +1268,8 @@ qt_add_resources(LAUNCHER_RESOURCES
     resources/documents/documents.qrc
     resources/shaders/shaders.qrc
     resources/settingsui/settingsui.qrc
+    resources/qml/qml.qrc
+    resources/i18n/i18n.qrc
     "${CMAKE_CURRENT_BINARY_DIR}/../${Launcher_Branding_LogoQRC}"
 )
 
@@ -1260,6 +1342,10 @@ target_link_libraries(Launcher_logic
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::NetworkAuth
     Qt${QT_VERSION_MAJOR}::OpenGL
+    Qt${QT_VERSION_MAJOR}::Quick
+    Qt${QT_VERSION_MAJOR}::QuickControls2
+    Qt${QT_VERSION_MAJOR}::QuickWidgets
+    Qt${QT_VERSION_MAJOR}::Svg
     ${Launcher_QT_DBUS}
     ${Launcher_QT_LIBS}
 )
@@ -1279,6 +1365,18 @@ if(${Launcher_USE_PCH})
 endif()
 
 target_link_libraries(${Launcher_Name} Launcher_logic)
+
+# The Java helper jars are generated targets. Ensure they are built before the
+# launcher executable so running from the build tree finds them in jars/.
+if(TARGET JavaCheck)
+    add_dependencies(${Launcher_Name} JavaCheck)
+endif()
+if(TARGET NewLaunch)
+    add_dependencies(${Launcher_Name} NewLaunch)
+endif()
+if(TARGET NewLaunchLegacy)
+    add_dependencies(${Launcher_Name} NewLaunchLegacy)
+endif()
 
 if(DEFINED Launcher_APP_BINARY_NAME)
     set_target_properties(${Launcher_Name} PROPERTIES OUTPUT_NAME "${Launcher_APP_BINARY_NAME}")

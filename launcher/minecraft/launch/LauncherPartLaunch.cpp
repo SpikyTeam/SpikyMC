@@ -96,7 +96,19 @@ void LauncherPartLaunch::executeTask()
     QString allArgs = args.join(" ");
     emit logLine("Java arguments:\n  " + m_parent->censorPrivateInfo(allArgs) + "\n", MessageLevel::Launcher);
 
-    auto javaPath = FS::ResolveExecutable(instance->settings()->get("JavaPath").toString());
+    const QString configuredJava = instance->settings()->get("JavaPath").toString();
+    auto javaPath = FS::ResolveExecutable(configuredJava);
+    if (javaPath.isEmpty()) {
+        const QString reason = configuredJava.isEmpty()
+                                   ? tr("No Java executable was found. Please install a compatible Java runtime or select one "
+                                        "in the instance settings.")
+                                   : tr("The Java executable \"%1\" could not be found. Please select a valid Java runtime "
+                                        "in the instance settings.")
+                                         .arg(configuredJava);
+        emit logLine(reason, MessageLevel::Fatal);
+        emitFailed(reason);
+        return;
+    }
 
     m_process.setProcessEnvironment(instance->createLaunchEnvironment());
 

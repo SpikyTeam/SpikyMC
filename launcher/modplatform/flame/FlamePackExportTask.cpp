@@ -23,7 +23,6 @@
 
 #include <QCryptographicHash>
 #include <QFileInfo>
-#include <QMessageBox>
 #include <QtConcurrentRun>
 #include <algorithm>
 #include <iterator>
@@ -76,8 +75,9 @@ void FlamePackExportTask::collectFiles()
     pendingHashes.clear();
     resolvedFiles.clear();
 
-    m_options.instance->loaderModList()->update();
-    connect(m_options.instance->loaderModList(), &ModFolderModel::updateFinished, this, &FlamePackExportTask::collectHashes);
+    auto* mods = m_options.instance->loaderModList();
+    connect(mods, &ModFolderModel::updateFinished, this, &FlamePackExportTask::collectHashes, Qt::SingleShotConnection);
+    mods->update();
 }
 
 void FlamePackExportTask::collectHashes()

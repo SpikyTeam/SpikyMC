@@ -56,7 +56,6 @@
 
 #include "tasks/ConcurrentTask.h"
 #include "ui/dialogs/BlockedModsDialog.h"
-#include "ui/dialogs/CustomMessageBox.h"
 
 #include <QDebug>
 #include <QFileInfo>
@@ -67,8 +66,7 @@
 #include "minecraft/World.h"
 #include "minecraft/mod/tasks/LocalResourceParse.h"
 #include "net/ApiRequest.h"
-#include "ui/dialogs/UntrustedModsDialog.h"
-#include "ui/pages/modplatform/OptionalModDialog.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 bool FlameCreationTask::abort()
 {
@@ -159,9 +157,7 @@ void FlameCreationTask::executeTask()
 
     auto warnUser = [this, createInst](const QString& title,
                                        const QString& text) {  // We don't have an old index file, so we may duplicate stuff!
-        auto* dialog = CustomMessageBox::selectable(m_parent, title, text, QMessageBox::Warning, QMessageBox::Ok | QMessageBox::Cancel);
-
-        if (dialog->exec() == QDialog::DialogCode::Rejected) {
+        if (!QmlPromptDialog::confirm(m_parent, title, text, tr("Continue"), tr("Cancel"))) {
             emitAborted();
             return;
         }
@@ -373,8 +369,7 @@ bool FlameCreationTask::promptForUntrustedMods()
         return true;
     }
 
-    UntrustedModsDialog dialog{ untrustedMods, m_parent };
-    return dialog.exec() == QDialog::Accepted;
+    return QmlPromptDialog::confirmUntrustedMods(m_parent, untrustedMods);
 }
 
 void FlameCreationTask::createInstance()
@@ -555,13 +550,10 @@ void FlameCreationTask::idResolverSucceeded()
     }
 
     if (!optionalFiles.empty()) {
-        OptionalModDialog optionalModDialog(m_parent, optionalFiles);
-        if (optionalModDialog.exec() == QDialog::Rejected) {
+        if (!QmlPromptDialog::selectOptionalMods(m_parent, optionalFiles, &m_selectedOptionalMods)) {
             emitAborted();
             return;
         }
-
-        m_selectedOptionalMods = optionalModDialog.getResult();
     }
 
     // first check for blocked mods

@@ -1,0 +1,6 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/i18n">
+        <file alias="mmc_ru.qm">mmc_ru.qm</file>
+    </qresource>
+</RCC>

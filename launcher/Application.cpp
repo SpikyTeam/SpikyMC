@@ -49,11 +49,13 @@
 #include "tasks/Task.h"
 #include "tools/GenericProfiler.h"
 #include "ui/InstanceWindow.h"
-#include "ui/MainWindow.h"
+#include "ui/qml/QmlInstanceWindow.h"
+#include "ui/qml/QmlMainWindow.h"
+#include "ui/qml/QmlSetupWizard.h"
 #include "ui/ToolTipFilter.h"
 #include "ui/ViewLogWindow.h"
 
-#include "ui/dialogs/ProgressDialog.h"
+#include "ui/qml/QmlPromptDialog.h"
 #include "ui/instanceview/AccessibleInstanceView.h"
 
 #include "ui/pages/BasePageProvider.h"
@@ -68,15 +70,6 @@
 #include "ui/pages/global/ProxyPage.h"
 #include "ui/pages/global/DiscordRPCPage.h"
 
-#include "ui/setupwizard/AutoJavaWizardPage.h"
-#include "ui/setupwizard/JavaWizardPage.h"
-#include "ui/setupwizard/LanguageWizardPage.h"
-#include "ui/setupwizard/LoginWizardPage.h"
-#include "ui/setupwizard/PasteWizardPage.h"
-#include "ui/setupwizard/SetupWizard.h"
-#include "ui/setupwizard/ThemeWizardPage.h"
-
-#include "ui/dialogs/CustomMessageBox.h"
 
 #include "ui/pagedialog/PageDialog.h"
 
@@ -95,6 +88,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QFontDatabase>
 #include <QFontInfo>
 #include <QIcon>
 #include <QLibraryInfo>
@@ -315,9 +309,18 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     Application::setQuitOnLastWindowClosed(false);
     Application::setQuitLockEnabled(false);
 
-    // Prefer the Inter font for the UI, falling back to the system font if it is not installed
+    // Bundle Google Sans with the launcher so the interface (including
+    // Cyrillic) uses the SpikyMC typeface even when it is not installed.
+    for (const char* path : { ":/fonts/GoogleSans-Regular.ttf", ":/fonts/GoogleSans-Medium.ttf",
+                              ":/fonts/GoogleSans-Bold.ttf" }) {
+        QFontDatabase::addApplicationFont(QString::fromLatin1(path));
+    }
+
+    // Prefer Google Sans for the UI, falling back to Inter and the system font
     QFont appFont = QApplication::font();
-    appFont.setFamily("Inter");
+    const QString systemFamily = appFont.family();
+    appFont.setFamily(QStringLiteral("Google Sans"));
+    appFont.setFamilies({ QStringLiteral("Google Sans"), QStringLiteral("Inter"), systemFamily });
     appFont.setWeight(QFont::Medium);
     if (QFontInfo(appFont).exactMatch()) {
         setFont(appFont);
@@ -1049,32 +1052,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         qInfo() << "<> Accounts loaded.";
     }
 
-    // init the http meta cache
-    {
-        m_metacache.reset(new HttpMetaCache("metacache"));
-        m_metacache->addBase("asset_indexes", QDir("assets/indexes").absolutePath());
-        m_metacache->addBase("libraries", QDir("libraries").absolutePath());
-        m_metacache->addBase("fmllibs", QDir("mods/minecraftforge/libs").absolutePath());
-        m_metacache->addBase("general", QDir("cache").absolutePath());
-        m_metacache->addBase("ATLauncherPacks", QDir("cache/ATLauncherPacks").absolutePath());
-        m_metacache->addBase("FTBPacks", QDir("cache/FTBPacks").absolutePath());
-        m_metacache->addBase("TechnicPacks", QDir("cache/TechnicPacks").absolutePath());
-        m_metacache->addBase("FlamePacks", QDir("cache/FlamePacks").absolutePath());
-        m_metacache->addBase("FlameMods", QDir("cache/FlameMods").absolutePath());
-        m_metacache->addBase("ModrinthPacks", QDir("cache/ModrinthPacks").absolutePath());
-        m_metacache->addBase("ModrinthModpacks", QDir("cache/ModrinthModpacks").absolutePath());
-        m_metacache->addBase("translations", QDir("translations").absolutePath());
-        m_metacache->addBase("meta", QDir("meta").absolutePath());
-        m_metacache->addBase("java", QDir("cache/java").absolutePath());
-        m_metacache->addBase("feed", QDir("cache/feed").absolutePath());
-        m_metacache->Load();
-        qInfo() << "<> Cache initialized.";
-    }
-
     // load translations
     {
         m_translations.reset(new TranslationsModel("translations"));
-        m_translations->downloadIndex();
         qInfo() << "Your language is" << m_translations->selectedLanguage();
         qInfo() << "<> Translations loaded.";
     }
@@ -1109,6 +1089,18 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     // check update locks
     {
         auto updateLogPath = FS::PathCombine(m_dataPath, "logs", "spikymc_update.log");
+        const auto withLog = [&updateLogPath](const QString& message) {
+            const auto log = FS::read(updateLogPath);
+            return message + "\n\n" + (log ? QString::fromUtf8(*log) : tr("Cannot read update log: %1").arg(log.error()));
+        };
+        const auto ignoreMarker = [this, &withLog](const QFileInfo& marker, const QString& title, const QString& message) {
+            if (QmlPromptDialog::confirm(nullptr, title, withLog(message), tr("Ignore"), tr("Abort"), true)) {
+                FS::deletePath(marker.absoluteFilePath());
+                return true;
+            }
+            QMetaObject::invokeMethod(this, [] { exit(1); }, Qt::QueuedConnection);
+            return false;
+        };
 
         auto updateLock = QFileInfo(FS::PathCombine(m_dataPath, ".spikymc_update.lock"));
         if (updateLock.exists()) {
@@ -1130,30 +1122,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                                .arg(updateLock.absoluteFilePath())
                                .arg(timestamp.toString(Qt::ISODate), from, to, target, lockDataPath)
                                .arg(updateLogPath);
-            auto msgBox = QMessageBox(QMessageBox::Warning, tr("Update In Progress"), infoMsg, QMessageBox::Ignore | QMessageBox::Abort);
-            msgBox.setDefaultButton(QMessageBox::Abort);
-            msgBox.setModal(true);
-            auto maybeRes = FS::read(updateLogPath);
-            if (!maybeRes) {
-                qFatal("Failed to read update log: %s", maybeRes.error().toUtf8().constData());
-            }
-            msgBox.setDetailedText(maybeRes.value());
-            msgBox.setMinimumWidth(460);
-            msgBox.adjustSize();
-            auto res = msgBox.exec();
-            switch (res) {
-                case QMessageBox::Ignore: {
-                    FS::deletePath(updateLock.absoluteFilePath());
-                    break;
-                }
-                case QMessageBox::Abort:
-                    [[fallthrough]];
-                default: {
-                    qDebug() << "Exiting because update lockfile is present";
-                    QMetaObject::invokeMethod(this, []() { exit(1); }, Qt::QueuedConnection);
-                    return;
-                }
-            }
+            if (!ignoreMarker(updateLock, tr("Update in progress"), infoMsg))
+                return;
         }
 
         auto updateFailMarker = QFileInfo(FS::PathCombine(m_dataPath, ".spikymc_update.fail"));
@@ -1166,30 +1136,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                               "%1\n"
                               "for details on the last update attempt.")
                                .arg(updateLogPath);
-            auto msgBox = QMessageBox(QMessageBox::Warning, tr("Update Failed"), infoMsg, QMessageBox::Ignore | QMessageBox::Abort);
-            msgBox.setDefaultButton(QMessageBox::Abort);
-            msgBox.setModal(true);
-            auto maybeRes = FS::read(updateLogPath);
-            if (!maybeRes) {
-                qFatal("Failed to read update log: %s", maybeRes.error().toUtf8().constData());
-            }
-            msgBox.setDetailedText(maybeRes.value());
-            msgBox.setMinimumWidth(460);
-            msgBox.adjustSize();
-            auto res = msgBox.exec();
-            switch (res) {
-                case QMessageBox::Ignore: {
-                    FS::deletePath(updateFailMarker.absoluteFilePath());
-                    break;
-                }
-                case QMessageBox::Abort:
-                    [[fallthrough]];
-                default: {
-                    qDebug() << "Exiting because update lockfile is present";
-                    QMetaObject::invokeMethod(this, []() { exit(1); }, Qt::QueuedConnection);
-                    return;
-                }
-            }
+            if (!ignoreMarker(updateFailMarker, tr("Update failed"), infoMsg))
+                return;
         }
 
         auto updateSuccessMarker = QFileInfo(FS::PathCombine(m_dataPath, ".spikymc_update.success"));
@@ -1202,17 +1150,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                               "for details.")
                                .arg(BuildConfig.printableVersionString())
                                .arg(updateLogPath);
-            auto* msgBox = new QMessageBox(QMessageBox::Information, tr("Update Succeeded"), infoMsg, QMessageBox::Ok);
-            msgBox->setDefaultButton(QMessageBox::Ok);
-            auto res = FS::read(updateLogPath);
-            if (!res) {
-                qFatal("Failed to read update log: %s", res.error().toUtf8().constData());
-            }
-            msgBox->setDetailedText(res.value());
-            msgBox->setAttribute(Qt::WA_DeleteOnClose);
-            msgBox->setMinimumWidth(460);
-            msgBox->adjustSize();
-            msgBox->open();
+            QmlPromptDialog::information(nullptr, tr("Update succeeded"), withLog(infoMsg));
             FS::deletePath(updateSuccessMarker.absoluteFilePath());
         }
     }
@@ -1244,12 +1182,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                    "You may solve this issue by remounting /tmp as 'exec' or setting "
                    "the java.io.tmpdir JVM argument to a writeable directory in a "
                    "filesystem where the 'exec' flag is set (e.g., /home/user/.local/tmp)\n");
-            auto* msgBox = new QMessageBox(QMessageBox::Information, tr("Incompatible system configuration"), infoMsg, QMessageBox::Ok);
-            msgBox->setDefaultButton(QMessageBox::Ok);
-            msgBox->setAttribute(Qt::WA_DeleteOnClose);
-            msgBox->setMinimumWidth(460);
-            msgBox->adjustSize();
-            msgBox->open();
+            QmlPromptDialog::information(nullptr, tr("Incompatible system configuration"), infoMsg);
         }
     }
 
@@ -1305,29 +1238,22 @@ bool Application::createSetupWizard()
 
         m_themeManager->applyCurrentlySelectedTheme(true);
 
-        m_setupWizard = new SetupWizard(nullptr);
-        if (languageRequired) {
-            m_setupWizard->addPage(new LanguageWizardPage(m_setupWizard));
-        }
+        QStringList pages;
+        if (languageRequired)
+            pages.append(QStringLiteral("language"));
+        if (javaRequired)
+            pages.append(QStringLiteral("java"));
+        else if (askjava)
+            pages.append(QStringLiteral("autojava"));
+        if (pasteInterventionRequired)
+            pages.append(QStringLiteral("paste"));
+        if (themeInterventionRequired)
+            pages.append(QStringLiteral("theme"));
+        if (login)
+            pages.append(QStringLiteral("login"));
 
-        if (javaRequired) {
-            m_setupWizard->addPage(new JavaWizardPage(m_setupWizard));
-        } else if (askjava) {
-            m_setupWizard->addPage(new AutoJavaWizardPage(m_setupWizard));
-        }
-
-        if (pasteInterventionRequired) {
-            m_setupWizard->addPage(new PasteWizardPage(m_setupWizard));
-        }
-
-        if (themeInterventionRequired) {
-            m_setupWizard->addPage(new ThemeWizardPage(m_setupWizard));
-        }
-
-        if (login) {
-            m_setupWizard->addPage(new LoginWizardPage(m_setupWizard));
-        }
-        connect(m_setupWizard, &QDialog::finished, this, &Application::setupWizardFinished);
+        m_setupWizard = new QmlSetupWizard(pages, nullptr);
+        connect(m_setupWizard, &QmlSetupWizard::finished, this, &Application::setupWizardFinished);
         m_setupWizard->show();
     }
 
@@ -1454,8 +1380,7 @@ void Application::performMainStartupAction()
 void Application::showFatalErrorMessage(const QString& title, const QString& content)
 {
     m_status = Application::Failed;
-    auto* dialog = CustomMessageBox::selectable(nullptr, title, content, QMessageBox::Critical);
-    dialog->exec();
+    QmlPromptDialog::information(nullptr, title, content);
 }
 
 Application::~Application()
@@ -1714,14 +1639,25 @@ void Application::ShowGlobalSettings(class QWidget* parent, QString openPage)
     }
 }
 
-MainWindow* Application::showMainWindow(bool minimized)
+void Application::requestGlobalSettings(const QString& page)
+{
+    emit globalSettingsAboutToOpen();
+    emit globalSettingsRequestedInQml(page);
+}
+
+void Application::notifyGlobalSettingsApplied()
+{
+    emit globalSettingsApplied();
+}
+
+QmlMainWindow* Application::showMainWindow(bool minimized)
 {
     if (m_mainWindow) {
         m_mainWindow->setWindowState(m_mainWindow->windowState() & ~Qt::WindowMinimized);
         m_mainWindow->raise();
         m_mainWindow->activateWindow();
     } else {
-        m_mainWindow = new MainWindow();
+        m_mainWindow = new QmlMainWindow();
         m_mainWindow->restoreState(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowState").toString().toUtf8()));
         m_mainWindow->restoreGeometry(QByteArray::fromBase64(APPLICATION->settings()->get("MainWindowGeometry").toString().toUtf8()));
         // Saved geometry can contain a fullscreen flag; let the compositor place/tile the window instead.
@@ -1734,11 +1670,27 @@ MainWindow* Application::showMainWindow(bool minimized)
         }
 
         m_mainWindow->checkInstancePathForProblems();
-        connect(this, &Application::updateAllowedChanged, m_mainWindow, &MainWindow::updatesAllowedChanged);
-        connect(m_mainWindow, &MainWindow::isClosing, this, &Application::on_windowClose);
+        connect(this, &Application::updateAllowedChanged, m_mainWindow, &QmlMainWindow::updatesAllowedChanged);
+        connect(m_mainWindow, &QmlMainWindow::isClosing, this, &Application::on_windowClose);
         m_openWindows++;
     }
     return m_mainWindow;
+}
+
+LaunchController* Application::controllerForInstance(const QString& instanceId)
+{
+    QMutexLocker locker(&m_instanceExtrasMutex);
+    auto it = m_instanceExtras.find(instanceId);
+    if (it == m_instanceExtras.end())
+        return nullptr;
+    return it->second.controller.get();
+}
+
+bool Application::instanceInUse(const QString& instanceId) const
+{
+    QMutexLocker locker(&m_instanceExtrasMutex);
+    const auto it = m_instanceExtras.find(instanceId);
+    return it != m_instanceExtras.end() && (it->second.controller || it->second.window);
 }
 
 ViewLogWindow* Application::showLogWindow()
@@ -1755,15 +1707,23 @@ ViewLogWindow* Application::showLogWindow()
     return m_viewLogWindow;
 }
 
-InstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, const QString& page)
+QmlInstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, const QString& page)
 {
     if (!instance) {
         return nullptr;
     }
     auto id = instance->id();
-    QMutexLocker locker(&m_instanceExtrasMutex);
-    auto& extras = m_instanceExtras[id];
-    auto& window = extras.window;
+
+    // Never hold the extras mutex while the window is constructed: building the
+    // QML interface may query Application (for example for an active launch
+    // controller), and that would deadlock on the same non-recursive mutex.
+    QmlInstanceWindow* window = nullptr;
+    {
+        QMutexLocker locker(&m_instanceExtrasMutex);
+        auto it = m_instanceExtras.find(id);
+        if (it != m_instanceExtras.end())
+            window = it->second.window;
+    }
 
     if (window) {
 // If the window is minimized on macOS or Windows, activate and bring it up
@@ -1780,16 +1740,27 @@ InstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, con
         window->raise();
         window->activateWindow();
     } else {
-        window = new InstanceWindow(instance);
+        window = new QmlInstanceWindow(instance);
         m_openWindows++;
-        connect(window, &InstanceWindow::isClosing, this, &Application::on_windowClose);
+        connect(window, &QmlInstanceWindow::isClosing, this, &Application::on_windowClose);
+
+        QMutexLocker locker(&m_instanceExtrasMutex);
+        m_instanceExtras[id].window = window;
     }
 
     if (!page.isEmpty()) {
         window->selectPage(page);
     }
-    if (extras.controller) {
-        extras.controller->setParentWidget(window);
+
+    LaunchController* controller = nullptr;
+    {
+        QMutexLocker locker(&m_instanceExtrasMutex);
+        auto it = m_instanceExtras.find(id);
+        if (it != m_instanceExtras.end())
+            controller = it->second.controller.get();
+    }
+    if (controller) {
+        controller->setParentWidget(window);
     }
     return window;
 }
@@ -1797,7 +1768,7 @@ InstanceWindow* Application::showInstanceWindow(MinecraftInstance* instance, con
 void Application::on_windowClose()
 {
     m_openWindows--;
-    auto* instWindow = qobject_cast<InstanceWindow*>(sender());
+    auto* instWindow = qobject_cast<QmlInstanceWindow*>(sender());
     if (instWindow) {
         QMutexLocker locker(&m_instanceExtrasMutex);
         auto& extras = m_instanceExtras[instWindow->instanceId()];
@@ -1806,7 +1777,7 @@ void Application::on_windowClose()
             extras.controller->setParentWidget(m_mainWindow);
         }
     }
-    auto* mainWindow = qobject_cast<MainWindow*>(sender());
+    auto* mainWindow = qobject_cast<QmlMainWindow*>(sender());
     if (mainWindow) {
         m_mainWindow = nullptr;
     }
@@ -1874,6 +1845,30 @@ void Application::updateProxySettings(const QString& proxyTypeStr,
 
 HttpMetaCache* Application::metacache()
 {
+    // The HTTP cache is only consulted when the launcher actually downloads
+    // something (versions, modpacks, translations, Java, ...).  Creating it on
+    // demand keeps the startup footprint small and avoids parsing a possibly
+    // large cache index when it is not needed yet.
+    if (!m_metacache) {
+        m_metacache.reset(new HttpMetaCache("metacache"));
+        m_metacache->addBase("asset_indexes", QDir("assets/indexes").absolutePath());
+        m_metacache->addBase("libraries", QDir("libraries").absolutePath());
+        m_metacache->addBase("fmllibs", QDir("mods/minecraftforge/libs").absolutePath());
+        m_metacache->addBase("general", QDir("cache").absolutePath());
+        m_metacache->addBase("ATLauncherPacks", QDir("cache/ATLauncherPacks").absolutePath());
+        m_metacache->addBase("FTBPacks", QDir("cache/FTBPacks").absolutePath());
+        m_metacache->addBase("TechnicPacks", QDir("cache/TechnicPacks").absolutePath());
+        m_metacache->addBase("FlamePacks", QDir("cache/FlamePacks").absolutePath());
+        m_metacache->addBase("FlameMods", QDir("cache/FlameMods").absolutePath());
+        m_metacache->addBase("ModrinthPacks", QDir("cache/ModrinthPacks").absolutePath());
+        m_metacache->addBase("ModrinthModpacks", QDir("cache/ModrinthModpacks").absolutePath());
+        m_metacache->addBase("translations", QDir("translations").absolutePath());
+        m_metacache->addBase("meta", QDir("meta").absolutePath());
+        m_metacache->addBase("java", QDir("cache/java").absolutePath());
+        m_metacache->addBase("feed", QDir("cache/feed").absolutePath());
+        m_metacache->Load();
+        qInfo() << "<> Cache initialized.";
+    }
     return m_metacache.get();
 }
 
@@ -2028,8 +2023,8 @@ bool Application::handleDataMigration(const QString& currentData, const QString&
         }
     }
 
-    QMessageBox::StandardButton askMoveDialogue =
-        QMessageBox::question(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, message, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    const bool migrate = QmlPromptDialog::confirm(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, message,
+                                                  currentExists ? tr("Remind me later") : tr("Migrate"), tr("No"));
 
     auto setDoNotMigrate = [&nomigratePath] {
         QFile file(nomigratePath);
@@ -2039,7 +2034,7 @@ bool Application::handleDataMigration(const QString& currentData, const QString&
     };
 
     // create no-migrate file if user doesn't want to migrate
-    if (askMoveDialogue != QMessageBox::Yes) {
+    if (!migrate) {
         qDebug() << "<> Migration declined for" << name;
         setDoNotMigrate();
         return currentExists;  // cancel further migrations, if we already have a data directory
@@ -2062,14 +2057,13 @@ bool Application::handleDataMigration(const QString& currentData, const QString&
         filters.append(startsWith("mods/"));
         filters.append(startsWith("themes/"));
 
-        ProgressDialog diag;
         DataMigrationTask task(oldData, currentData, any(std::move(filters)));
-        if (diag.execWithTask(&task) != 0) {
+        if (QmlPromptDialog::runTask(nullptr, &task, tr("Migrating launcher data"), tr("Cancel"))) {
             qDebug() << "<> Migration succeeded";
             setDoNotMigrate();
         } else {
             QString reason = task.failReason();
-            QMessageBox::critical(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, tr("Migration failed! Reason: %1").arg(reason));
+            QmlPromptDialog::information(nullptr, BuildConfig.LAUNCHER_DISPLAYNAME, tr("Migration failed! Reason: %1").arg(reason));
         }
     } else {
         qWarning() << "<> Migration was skipped, due to existing data";

@@ -37,6 +37,7 @@
 #include "TranslationsModel.h"
 
 #include <QDebug>
+#include <QFile>
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -51,11 +52,14 @@
 
 #include "Application.h"
 #include "settings/SettingsObject.h"
+#include "ui/qml/QmlTypes.h"
 
 static constexpr QLatin1String g_defaultLangCode("en_US");
+static constexpr QLatin1String g_builtinRussianCode("ru");
+static constexpr QLatin1String g_builtinRussianQm(":/i18n/mmc_ru.qm");
 
 namespace {
-enum class FileType : std::uint8_t { None, Qm, Po };
+enum class FileType : std::uint8_t { None, Qm, Po, Builtin };
 
 QString getSystemLocaleName()
 {
@@ -92,6 +96,8 @@ struct Language {
             result = u8"繁體中文 (香港)";
         } else if (key == "nan") {
             result = u8"閩南語";  // Using traditional Chinese script. Not sure if we should use simplified instead?
+        } else if (key == "ru") {
+            result = QStringLiteral("Русский");
         } else {
             result = locale.nativeLanguageName();
         }
@@ -166,6 +172,8 @@ struct TranslationsModel::Private {
     QString m_selectedLanguage = g_defaultLangCode;
     std::unique_ptr<QTranslator> m_qtTranslator;
     std::unique_ptr<QTranslator> m_appTranslator;
+    // QTranslator::load(const uchar*, int) keeps a pointer into this buffer.
+    QByteArray m_appTranslatorData;
 
     Net::Request* m_indexTask = nullptr;
     QString m_downloadingTranslation;
@@ -185,6 +193,16 @@ TranslationsModel::TranslationsModel(const QString& path, QObject* parent) : QAb
     d->m_selectedLanguage = APPLICATION->settings()->get("Language").toString();
     FS::ensureFolderPathExists(path);
     reloadLocalFiles();
+    if (!d->m_selectedLanguage.isEmpty() && findLanguageAsOptional(d->m_selectedLanguage).has_value()) {
+        selectLanguage(d->m_selectedLanguage);
+    }
+
+    // Avoid starting the language-index download on every launch.  The index
+    // is fetched lazily when language settings (or the setup wizard) need it;
+    // an explicit non-default language that is not available locally still
+    // triggers the download so it can be resolved and installed.
+    if (!d->m_selectedLanguage.isEmpty() && !findLanguageAsOptional(d->m_selectedLanguage).has_value())
+        downloadIndex();
 
     d->watcher = new QFileSystemWatcher(this);
     connect(d->watcher, &QFileSystemWatcher::directoryChanged, this, &TranslationsModel::translationDirChanged);
@@ -261,13 +279,17 @@ void readIndex(const QString& path, QMap<QString, Language>& languages)
 void TranslationsModel::reloadLocalFiles()
 {
     QMap<QString, Language> languages = { { g_defaultLangCode, Language(g_defaultLangCode) } };
+    {
+        Language builtin(g_builtinRussianCode);
+        builtin.updated = true;
+        builtin.localFileType = FileType::Builtin;
+        languages.insert(builtin.key, builtin);
+    }
 
     const auto indexPath = d->m_dir.absoluteFilePath("index_v2.json");
-    if (!QFileInfo::exists(indexPath)) {
-        downloadIndex();
-        return;
+    if (QFileInfo::exists(indexPath)) {
+        readIndex(indexPath, languages);
     }
-    readIndex(indexPath, languages);
     auto entries = d->m_dir.entryInfoList({ "mmc_*.qm", "*.po" }, QDir::Files | QDir::NoDotAndDotDot);
     for (auto& entry : entries) {
         auto completeSuffix = entry.completeSuffix();
@@ -294,6 +316,13 @@ void TranslationsModel::reloadLocalFiles()
                 languages.insert(langCode, localFound);
             }
         }
+    }
+
+    // Built-in translations are always available and take precedence over
+    // downloaded files for the same language.
+    if (auto builtinIter = languages.find(g_builtinRussianCode); builtinIter != languages.end()) {
+        builtinIter->updated = true;
+        builtinIter->localFileType = FileType::Builtin;
     }
 
     // changed and removed languages
@@ -458,6 +487,7 @@ bool TranslationsModel::selectLanguage(QString key) const
         QCoreApplication::removeTranslator(d->m_appTranslator.get());
         d->m_appTranslator.reset();
     }
+    d->m_appTranslatorData.clear();
     if (d->m_qtTranslator) {
         QCoreApplication::removeTranslator(d->m_qtTranslator.get());
         d->m_qtTranslator.reset();
@@ -474,6 +504,7 @@ bool TranslationsModel::selectLanguage(QString key) const
     // if it's the default UI language, finish
     if (langCode == g_defaultLangCode) {
         d->m_selectedLanguage = langCode;
+        retranslateQmlEngines();
         return true;
     }
 
@@ -520,10 +551,32 @@ bool TranslationsModel::selectLanguage(QString key) const
         } else {
             d->m_appTranslator.reset();
         }
+    } else if (langPtr->localFileType == FileType::Builtin) {
+        QFile builtinFile(g_builtinRussianQm);
+        if (builtinFile.open(QIODevice::ReadOnly)) {
+            d->m_appTranslatorData = builtinFile.readAll();
+            d->m_appTranslator = std::make_unique<QTranslator>();
+            if (d->m_appTranslator->load(reinterpret_cast<const uchar*>(d->m_appTranslatorData.constData()),
+                                         d->m_appTranslatorData.size())) {
+                qDebug() << "Loading Built-in Language File for" << langCode.toLocal8Bit().constData() << "...";
+                if (!QCoreApplication::installTranslator(d->m_appTranslator.get())) {
+                    qCritical() << "Installing Built-in Language File failed.";
+                    d->m_appTranslator.reset();
+                } else {
+                    successful = true;
+                }
+            } else {
+                qCritical() << "Loading Built-in Language File failed:" << g_builtinRussianQm;
+                d->m_appTranslator.reset();
+            }
+        } else {
+            qCritical() << "Built-in Language File is missing:" << g_builtinRussianQm;
+        }
     } else {
         d->m_appTranslator.reset();
     }
     d->m_selectedLanguage = langCode;
+    retranslateQmlEngines();
     return successful;
 }
 

@@ -187,16 +187,16 @@ QString toCSV(const QList<Mod*>& mods, ExportToModList::OptionalData extraData)
             data << ver;
         }
         if ((extraData & ExportToModList::Authors) != 0) {
-            QString authors;
-            if (mod->authors().length() == 1) {
-                authors = mod->authors().back();
-            } else if (mod->authors().length() > 1) {
-                authors = QString("\"%1\"").arg(mod->authors().join(","));
-            }
-            data << authors;
+            data << mod->authors().join(",");
         }
         if ((extraData & ExportToModList::FileName) != 0) {
             data << mod->fileinfo().fileName();
+        }
+        for (auto& field : data) {
+            if (field.contains(',') || field.contains('"') || field.contains('\r') || field.contains('\n')) {
+                field.replace("\"", "\"\"");
+                field = '"' + field + '"';
+            }
         }
         lines << data.join(",");
     }

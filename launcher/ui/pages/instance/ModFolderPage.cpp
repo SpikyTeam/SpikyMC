@@ -367,13 +367,15 @@ void ModFolderPage::changeModVersion()
 void ModFolderPage::exportModMetadata()
 {
     auto selection = m_filterModel->mapSelectionToSource(m_ui->treeView->selectionModel()->selection()).indexes();
-    auto selectedMods = m_model->selectedMods(selection);
-    if (selectedMods.length() == 0) {
-        selectedMods = m_model->allMods();
-    }
-
-    std::ranges::sort(selectedMods, [](const Mod* a, const Mod* b) { return a->name() < b->name(); });
-    ExportToModListDialog dlg(m_instance->name(), selectedMods, this);
+    QList<Resource::Ptr> selectedMods;
+    for (const auto& index : selection)
+        if (index.column() == 0)
+            selectedMods.append(m_model->resourceAt(index.row()));
+    if (selectedMods.isEmpty())
+        for (int i = 0; i < m_model->rowCount(); ++i)
+            selectedMods.append(m_model->resourceAt(i));
+    std::ranges::sort(selectedMods, [](const auto& a, const auto& b) { return a->name() < b->name(); });
+    ExportToModListDialog dlg(m_instance->name(), std::move(selectedMods), this);
     dlg.exec();
 }
 

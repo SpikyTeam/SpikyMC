@@ -53,6 +53,7 @@ class SkinList : public QAbstractListModel {
 
     void startWatching();
     void stopWatching();
+    bool reload();
 
     QString getDir() const { return m_dir.absolutePath(); }
     void save();

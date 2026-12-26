@@ -21,43 +21,27 @@
  */
 
 #include "UpdateAvailableDialog.h"
-#include <QPushButton>
+#include <QQuickWidget>
 #include "BuildConfig.h"
-#include "Markdown.h"
-#include "StringUtils.h"
-#include "ui_UpdateAvailableDialog.h"
+#include "ui/qml/QmlTypes.h"
 
 UpdateAvailableDialog::UpdateAvailableDialog(const QString& currentVersion,
                                              const QString& availableVersion,
                                              const QString& releaseNotes,
                                              QWidget* parent)
-    : QDialog(parent), ui(new Ui::UpdateAvailableDialog)
+    : QDialog(parent)
+    , m_headline(tr("A new version of %1 is available").arg(BuildConfig.LAUNCHER_DISPLAYNAME))
+    , m_summary(tr("Installed: %1    Available: %2").arg(currentVersion, availableVersion))
+    , m_notes(releaseNotes)
 {
-    ui->setupUi(this);
+    setWindowTitle(tr("Update available"));
+    setMinimumSize(520, 360);
+    resize(720, 560);
+    setupMd3Dialog(this, QStringLiteral("UpdatePrompt.qml"), QStringLiteral("updatePrompt"), this);
+}
 
-    QString launcherName = BuildConfig.LAUNCHER_DISPLAYNAME;
-
-    ui->headerLabel->setText(tr("A new version of %1 is available!").arg(launcherName));
-    ui->versionAvailableLabel->setText(
-        tr("Version %1 is now available - you have %2 . Would you like to download it now?").arg(availableVersion).arg(currentVersion));
-    ui->icon->setPixmap(QIcon::fromTheme("checkupdate").pixmap(64));
-
-    auto releaseNotesHtml = markdownToHTML(releaseNotes);
-    ui->releaseNotes->setHtml(StringUtils::htmlListPatch(releaseNotesHtml));
-    ui->releaseNotes->setOpenExternalLinks(true);
-
-    connect(ui->skipButton, &QPushButton::clicked, this, [this]() {
-        setResult(ResultCode::Skip);
-        done(ResultCode::Skip);
-    });
-
-    connect(ui->delayButton, &QPushButton::clicked, this, [this]() {
-        setResult(ResultCode::DontInstall);
-        done(ResultCode::DontInstall);
-    });
-
-    connect(ui->installButton, &QPushButton::clicked, this, [this]() {
-        setResult(ResultCode::Install);
-        done(ResultCode::Install);
-    });
+UpdateAvailableDialog::~UpdateAvailableDialog()
+{
+    // Release bindings while this dialog still provides the QML context.
+    delete findChild<QQuickWidget*>(Qt::FindDirectChildrenOnly);
 }

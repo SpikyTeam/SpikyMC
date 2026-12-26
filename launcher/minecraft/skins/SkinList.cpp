@@ -65,6 +65,11 @@ void SkinList::stopWatching()
     }
 }
 
+bool SkinList::reload()
+{
+    return update();
+}
+
 bool SkinList::update()
 {
     QList<SkinModel> newSkins;
@@ -370,6 +375,8 @@ void SkinList::save()
 int SkinList::getSelectedAccountSkin()
 {
     const auto& skin = m_acct->accountData()->minecraftProfile.skin;
+    if (skin.url.isEmpty())
+        return -1;
     for (int i = 0; i < m_skinList.count(); i++) {
         if (m_skinList[i].getURL() == skin.url) {
             return i;

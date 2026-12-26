@@ -38,8 +38,8 @@
 #include "GuiUtil.h"
 
 #include <QApplication>
-#include <QBuffer>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QStandardPaths>
 #include <expected>
@@ -49,8 +49,7 @@
 #include "logs/AnonymizeLog.h"
 #include "net/NetJob.h"
 #include "net/PasteUpload.h"
-#include "ui/dialogs/CustomMessageBox.h"
-#include "ui/dialogs/ProgressDialog.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 #include <BuildConfig.h>
 #include <DesktopServices.h>
@@ -91,7 +90,6 @@ Result<std::optional<QString>> GuiUtil::uploadPaste(const QString& name, const Q
 
 Result<std::optional<QString>> GuiUtil::uploadPaste(const QString& name, const QString& data, QWidget* parentWidget)
 {
-    ProgressDialog dialog(parentWidget);
     auto pasteType = static_cast<PasteUpload::Type>(APPLICATION->settings()->get("PastebinType").toInt());
     auto baseURL = APPLICATION->settings()->get("PastebinCustomAPIBase").toString();
     bool shouldTruncate = false;
@@ -105,37 +103,33 @@ Result<std::optional<QString>> GuiUtil::uploadPaste(const QString& name, const Q
         return std::unexpected("baseURL is not valid");
     }
 
-    auto response = CustomMessageBox::selectable(parentWidget, QObject::tr("Confirm Upload"),
-                                                 QObject::tr("You are about to upload \"%1\" to %2.\n"
-                                                             "You should double-check for personal information.\n\n"
-                                                             "Are you sure?")
-                                                     .arg(name, url.host()),
-                                                 QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                        ->exec();
-
-    if (response != QMessageBox::Yes) {
+    if (!QmlPromptDialog::confirm(parentWidget, QObject::tr("Confirm upload"),
+                                  QObject::tr("You are about to upload \"%1\" to %2.\n"
+                                              "You should double-check for personal information.\n\n"
+                                              "Are you sure?")
+                                      .arg(name, url.host()),
+                                  QObject::tr("Upload"), QObject::tr("Cancel"))) {
         return {};
     }
 
     if (pasteType == PasteUpload::Type::Mclogs && data.count("\n") > g_MaxMclogsLines) {
-        auto truncateResponse =
-            CustomMessageBox::selectable(parentWidget, QObject::tr("Confirm Truncation"),
-                                         QObject::tr("The log has %1 lines, exceeding mclo.gs' limit of %2.\n"
-                                                     "The launcher can keep the first %3 and last %4 lines, trimming the middle.\n\n"
-                                                     "If you choose 'No', mclo.gs will only keep the first %2 lines, cutting off "
-                                                     "potentially useful info like crashes at the end.\n\n"
-                                                     "Proceed with truncation?")
-                                             .arg(data.count("\n"))
-                                             .arg(g_MaxMclogsLines)
-                                             .arg(g_InitialMclogsLines)
-                                             .arg(g_FinalMclogsLines),
-                                         QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No)
-                ->exec();
+        const auto truncateChoice = QmlPromptDialog::choose(
+            parentWidget, QObject::tr("Confirm truncation"),
+            QObject::tr("The log has %1 lines, exceeding mclo.gs' limit of %2.\n"
+                        "The launcher can keep the first %3 and last %4 lines, trimming the middle.\n\n"
+                        "If you choose not to trim, mclo.gs will only keep the first %2 lines, cutting off "
+                        "potentially useful info like crashes at the end.\n\n"
+                        "Proceed with truncation?")
+                .arg(data.count("\n"))
+                .arg(g_MaxMclogsLines)
+                .arg(g_InitialMclogsLines)
+                .arg(g_FinalMclogsLines),
+            QObject::tr("Truncate"), QObject::tr("Keep first %1 lines").arg(g_MaxMclogsLines), QObject::tr("Cancel"));
 
-        if (truncateResponse == QMessageBox::Cancel) {
+        if (truncateChoice == QmlPromptDialog::Choice::Cancel) {
             return {};
         }
-        shouldTruncate = truncateResponse == QMessageBox::Yes;
+        shouldTruncate = truncateChoice == QmlPromptDialog::Choice::Accept;
     }
 
     QString textToUpload = data;
@@ -147,26 +141,30 @@ Result<std::optional<QString>> GuiUtil::uploadPaste(const QString& name, const Q
 
     auto [pasteJob, pasteLink] = pasteType.make(std::move(textToUpload), baseURL);
     job->addNetAction(pasteJob);
-    QObject::connect(job.get(), &Task::failed, parentWidget, [parentWidget](const QString& reason) {
-        CustomMessageBox::selectable(parentWidget, QObject::tr("Failed to upload logs!"), reason, QMessageBox::Critical)->show();
-    });
 
-    if (dialog.execWithTask(job.get()) == QDialog::Accepted) {
-        if (pasteLink->isEmpty()) {
-            CustomMessageBox::selectable(parentWidget, QObject::tr("Failed to upload logs!"), "The upload link is empty",
-                                         QMessageBox::Critical)
-                ->show();
-            return std::unexpected("The upload link is empty");
+    if (!QmlPromptDialog::runTask(parentWidget, job.get(), QObject::tr("Uploading log…"), QObject::tr("Cancel"))) {
+        if (job->getState() == Task::State::Failed) {
+            const auto reason = job->failReason();
+            QmlPromptDialog::information(parentWidget, QObject::tr("Failed to upload logs!"),
+                                         reason.isEmpty() ? QObject::tr("The log could not be uploaded.") : reason);
+            return std::unexpected(reason.isEmpty() ? QObject::tr("The log could not be uploaded.") : reason);
         }
-        setClipboardText(*pasteLink);
-        CustomMessageBox::selectable(
-            parentWidget, QObject::tr("Upload finished"),
-            QObject::tr("The <a href=\"%1\">link to the uploaded log</a> has been placed in your clipboard.").arg(*pasteLink),
-            QMessageBox::Information)
-            ->exec();
-        return *pasteLink;
+        return {};
     }
-    return {};
+
+    if (pasteLink->isEmpty()) {
+        QmlPromptDialog::information(parentWidget, QObject::tr("Failed to upload logs!"),
+                                     QObject::tr("The upload link is empty."));
+        return std::unexpected("The upload link is empty");
+    }
+    setClipboardText(*pasteLink);
+    if (QmlPromptDialog::confirm(parentWidget, QObject::tr("Upload finished"),
+                                 QObject::tr("The link to the uploaded log has been placed in your clipboard:\n\n%1")
+                                     .arg(*pasteLink),
+                                 QObject::tr("Open link"), QObject::tr("Close"))) {
+        QDesktopServices::openUrl(QUrl(*pasteLink));
+    }
+    return *pasteLink;
 }
 
 void GuiUtil::setClipboardText(QString text)

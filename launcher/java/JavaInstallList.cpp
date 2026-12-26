@@ -124,11 +124,13 @@ BaseVersionList::RoleList JavaInstallList::providesRoles() const
     return { VersionPointerRole, VersionIdRole, VersionRole, RecommendedRole, PathRole, CPUArchitectureRole };
 }
 
+bool sortJavas(BaseVersion::Ptr left, BaseVersion::Ptr right);
+
 void JavaInstallList::updateListData(QList<BaseVersion::Ptr> versions)
 {
     beginResetModel();
     m_vlist = versions;
-    sortVersions();
+    std::sort(m_vlist.begin(), m_vlist.end(), sortJavas);
     endResetModel();
     m_status = Status::Done;
     m_load_task.reset();
@@ -168,7 +170,7 @@ void JavaListLoadTask::executeTask()
     connect(m_job.get(), &Task::finished, m_list, [this] { javaCheckerFinished(); });
     connect(m_job.get(), &Task::progress, this, &Task::setProgress);
 
-    qDebug() << "Probing the following Java paths: ";
+    qDebug() << "Probing the following Java paths:" << candidate_paths;
     int id = 0;
     for (QString candidate : candidate_paths) {
         auto checker = new JavaChecker(candidate, "", 0, 0, 0, id);

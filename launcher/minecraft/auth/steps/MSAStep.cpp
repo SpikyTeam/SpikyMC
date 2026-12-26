@@ -228,8 +228,10 @@ void MSAStep::perform()
             [](QAbstractOAuth::Stage stage, QMultiMap<QString, QVariant>* map) { map->insert("prompt", "select_account"); });
 
         auto type = m_data->type;
+        auto internalId = m_data->internalId;
         *m_data = AccountData();
         m_data->type = type;
+        m_data->internalId = internalId;
         m_data->msaClientID = m_clientId;
         m_oauth2.grant();
     }

@@ -310,7 +310,7 @@ bool collectFileListRecursively(const QString& rootDir, const QString& subDir, Q
         return false;  // shouldn't ever happen
 
     // recurse directories
-    QFileInfoList entries = directory.entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Hidden);
+    QFileInfoList entries = directory.entryInfoList(QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks);
     for (const auto& e : entries) {
         if (!collectFileListRecursively(rootDir, e.filePath(), files, excludeFilter))
             return false;

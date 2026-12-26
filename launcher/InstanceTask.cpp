@@ -7,22 +7,14 @@
 #include "minecraft/MinecraftLoadAndCheck.h"
 #include "settings/SettingsObject.h"
 #include "tasks/SequentialTask.h"
-#include "ui/dialogs/CustomMessageBox.h"
-
-#include <QPushButton>
+#include "ui/qml/QmlPromptDialog.h"
 
 InstanceNameChange askForChangingInstanceName(QWidget* parent, const QString& oldName, const QString& newName)
 {
-    auto* dialog =
-        CustomMessageBox::selectable(parent, QObject::tr("Change instance name"),
-                                     QObject::tr("The instance's name seems to include the old version. Would you like to update it?\n\n"
-                                                 "Old name: %1\n"
-                                                 "New name: %2")
-                                         .arg(oldName, newName),
-                                     QMessageBox::Question, QMessageBox::No | QMessageBox::Yes);
-    auto result = dialog->exec();
-
-    if (result == QMessageBox::Yes) {
+    if (QmlPromptDialog::confirm(parent, QObject::tr("Update instance name?"),
+                                 QObject::tr("The instance name includes the previous version.\n\nCurrent name: %1\nNew name: %2")
+                                     .arg(oldName, newName),
+                                 QObject::tr("Update name"), QObject::tr("Keep name"))) {
         return InstanceNameChange::ShouldChange;
     }
     return InstanceNameChange::ShouldKeep;
@@ -34,23 +26,16 @@ ShouldUpdate askIfShouldUpdate(QWidget* parent, const QString& originalVersionNa
         return ShouldUpdate::SkipUpdating;
     }
 
-    auto* info = CustomMessageBox::selectable(
-        parent, QObject::tr("Similar modpack was found!"),
-        QObject::tr(
-            "One or more of your instances are from this same modpack%1. Do you want to create a "
-            "separate instance, or update the existing one?\n\nNOTE: Make sure you made a backup of your important instance data before "
-            "updating, as worlds can be corrupted and some configuration may be lost (due to pack overrides).")
+    const auto choice = QmlPromptDialog::choose(
+        parent, QObject::tr("Modpack already installed"),
+        QObject::tr("An instance already uses this modpack%1. Update it or create a separate instance?\n\n"
+                    "Back up important data before updating. An update can damage worlds or overwrite settings.")
             .arg(originalVersionName),
-        QMessageBox::Information, QMessageBox::Cancel);
-    QAbstractButton* update = info->addButton(QObject::tr("Update existing instance"), QMessageBox::AcceptRole);
-    QAbstractButton* skip = info->addButton(QObject::tr("Create new instance"), QMessageBox::ResetRole);
-
-    info->exec();
-
-    if (info->clickedButton() == update) {
+        QObject::tr("Update existing"), QObject::tr("Create new"), QObject::tr("Cancel"));
+    if (choice == QmlPromptDialog::Choice::Accept) {
         return ShouldUpdate::Update;
     }
-    if (info->clickedButton() == skip) {
+    if (choice == QmlPromptDialog::Choice::Alternative) {
         return ShouldUpdate::SkipUpdating;
     }
     return ShouldUpdate::Cancel;
@@ -101,12 +86,11 @@ void InstanceTask::setOverride(bool override, const QString& instanceIdToOverrid
 
 ShouldDeleteSaves askIfShouldDeleteSaves(QWidget* parent)
 {
-    auto* dialog = CustomMessageBox::selectable(parent, QObject::tr("Delete Existing Save Files"),
-                                                QObject::tr("An earlier version of this mod pack installed save files.\n"
-                                                            "Would you like to remove those existing saves as part of this update?"),
-                                                QMessageBox::Question, QMessageBox::No | QMessageBox::Yes);
-    auto result = dialog->exec();
-    return result == QMessageBox::Yes ? ShouldDeleteSaves::Yes : ShouldDeleteSaves::No;
+    const bool remove = QmlPromptDialog::confirm(
+        parent, QObject::tr("Delete existing saves?"),
+        QObject::tr("An earlier version of this modpack installed save files. Remove those saves during this update?"),
+        QObject::tr("Delete saves"), QObject::tr("Keep saves"), true);
+    return remove ? ShouldDeleteSaves::Yes : ShouldDeleteSaves::No;
 }
 
 void InstanceTask::scheduleToDelete(QWidget* parent, const QDir& dir, const QString& path, bool checkDisabled)
@@ -153,14 +137,16 @@ void InstanceTask::downloadFiles(MinecraftInstance* inst)
     for (const auto& t : updateTasks) {
         task->addTask(t);
     }
-    connect(task.get(), &Task::finished, this, [this, task] {
+    connect(task.get(), &Task::finished, this, [this] {
         if (!isRunning()) {
             return;
         }
-        if (!task->wasSuccessful()) {
-            CustomMessageBox::selectable(QApplication::activeWindow(), tr("Error"),
-                                         tr("Could not download game files: %1").arg(task->failReason()), QMessageBox::Warning)
-                ->show();
+        if (m_gameFilesTask->getState() == Task::State::Failed) {
+            const auto reason = m_gameFilesTask->failReason();
+            QMetaObject::invokeMethod(qApp, [reason] {
+                QmlPromptDialog::information(QApplication::activeWindow(), tr("Game files unavailable"),
+                                             tr("Could not download game files: %1").arg(reason));
+            }, Qt::QueuedConnection);
         }
         emitSucceeded();
     });

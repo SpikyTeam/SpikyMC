@@ -121,4 +121,12 @@ struct AccountData {
     QString errorString;
     QNetworkReply::NetworkError networkError = QNetworkReply::NoError;
     AccountState accountState = AccountState::Unchecked;
+
+    // Runtime-only Ely.by Yggdrasil credentials. They are cleared as soon as the
+    // authentication request is built and are never persisted.
+    QString elyUsername;
+    QString elyPassword;
+    QString elyTotp;
+    bool elyTwoFactorRequired = false;
+    bool elyCredentialsRejected = false;
 };

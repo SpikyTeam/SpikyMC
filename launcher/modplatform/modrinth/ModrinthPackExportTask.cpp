@@ -21,7 +21,6 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFileInfo>
-#include <QMessageBox>
 #include <QtConcurrentRun>
 #include <algorithm>
 #include <utility>
@@ -84,8 +83,9 @@ void ModrinthPackExportTask::collectFiles()
     pendingHashes.clear();
     resolvedFiles.clear();
 
-    instance->loaderModList()->update();
-    connect(instance->loaderModList(), &ModFolderModel::updateFinished, this, &ModrinthPackExportTask::collectHashes);
+    auto* mods = instance->loaderModList();
+    connect(mods, &ModFolderModel::updateFinished, this, &ModrinthPackExportTask::collectHashes, Qt::SingleShotConnection);
+    mods->update();
 }
 
 void ModrinthPackExportTask::collectHashes()

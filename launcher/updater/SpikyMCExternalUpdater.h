@@ -88,6 +88,7 @@ class SpikyMCExternalUpdater : public ExternalUpdater {
     void autoCheckTimerFired() const;
 
    private:
+    void finishCheck(bool triggeredByUser) const;
     class Private;
 
     Private* priv;

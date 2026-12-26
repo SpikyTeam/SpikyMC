@@ -34,6 +34,20 @@ Prebuilt Development builds are provided for **Linux** and **Windows**.
 
 If you want to build SpikyMC yourself, check the [build instructions](https://prismlauncher.org/wiki/development/build-instructions)
 
+## Interface
+
+The main launcher shell is built with QML and follows Material Design 3. Its
+sources live in `launcher/resources/qml` (pages and components) and
+`launcher/ui/qml` (the bridge to the C++ core). The design tokens are generated
+from the SpikyMC brand green and support light and dark schemes, with a
+navigation rail on wide windows and a navigation bar on compact ones.
+
+The shell covers the instance library, accounts, everyday settings and logs.
+The more specialised dialogs (new instance, instance settings, account manager,
+copy/export/icon picker) still use the existing widget implementations and are
+opened from the QML shell through `LauncherBridge`, so no functionality is
+lost while those screens are migrated.
+
 ## Credits & Acknowledgements
 
 SpikyMC is based on the code and ideas of the following projects:

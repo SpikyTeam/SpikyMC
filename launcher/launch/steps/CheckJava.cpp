@@ -53,18 +53,20 @@ void CheckJava::executeTask()
 
     auto realJavaPath = QStandardPaths::findExecutable(m_javaPath);
     if (realJavaPath.isEmpty()) {
-        if (perInstance) {
-            emit logLine(QString("The Java binary \"%1\" couldn't be found. Please fix the Java path "
-                                 "override in the instance's settings or disable it.")
-                             .arg(javaPathSetting),
-                         MessageLevel::Warning);
+        QString reason;
+        if (javaPathSetting.isEmpty()) {
+            reason = QString("No Java runtime is configured. Install a compatible Java runtime, select one in Settings -> Java, "
+                             "or enable automatic Java download.");
+        } else if (perInstance) {
+            reason = QString("The Java binary \"%1\" couldn't be found. Please fix the Java path override in the instance's "
+                             "settings or disable it.")
+                         .arg(javaPathSetting);
         } else {
-            emit logLine(QString("The Java binary \"%1\" couldn't be found. Please set up Java in "
-                                 "the settings.")
-                             .arg(javaPathSetting),
-                         MessageLevel::Warning);
+            reason = QString("The Java binary \"%1\" couldn't be found. Please set up Java in Settings -> Java.")
+                         .arg(javaPathSetting);
         }
-        emitFailed(QString("Java path is not valid."));
+        emit logLine(reason, MessageLevel::Warning);
+        emitFailed(reason);
         return;
     } else {
         emit logLine("Java path is:\n  " + m_javaPath, MessageLevel::Launcher);

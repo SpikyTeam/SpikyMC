@@ -26,20 +26,36 @@ PrintServers::PrintServers(LaunchTask* parent, const QStringList& servers) : Lau
 
 void PrintServers::executeTask()
 {
-    for (QString server : m_servers) {
+    if (m_servers.isEmpty()) {
+        emitSucceeded();
+        return;
+    }
+
+    // This step is purely informational. Never let a slow or broken DNS
+    // resolver delay the actual launch for minutes.
+    m_timeout.setSingleShot(true);
+    connect(&m_timeout, &QTimer::timeout, this, &PrintServers::finish);
+    m_timeout.start(3000);
+
+    for (const QString& server : m_servers) {
         QHostInfo::lookupHost(server, this, &PrintServers::resolveServer);
     }
 }
 
 void PrintServers::resolveServer(const QHostInfo& host_info)
 {
+    if (m_finished) {
+        return;
+    }
+
     QString server = host_info.hostName();
     QString addresses = server + " resolves to:\n  ";
 
-    if (!host_info.addresses().isEmpty()) {
-        for (QHostAddress address : host_info.addresses()) {
-            addresses += address.toString();
-            if (!host_info.addresses().endsWith(address)) {
+    const auto resolved = host_info.addresses();
+    if (!resolved.isEmpty()) {
+        for (int i = 0; i < resolved.size(); ++i) {
+            addresses += resolved.at(i).toString();
+            if (i + 1 < resolved.size()) {
                 addresses += ", ";
             }
         }
@@ -52,11 +68,23 @@ void PrintServers::resolveServer(const QHostInfo& host_info)
 
     // print server info in order once all servers are resolved
     if (m_server_to_address.size() >= m_servers.size()) {
-        for (QString serv : m_servers) {
-            emit logLine(m_server_to_address.value(serv), MessageLevel::Launcher);
-        }
-        emitSucceeded();
+        finish();
     }
+}
+
+void PrintServers::finish()
+{
+    if (m_finished) {
+        return;
+    }
+    m_finished = true;
+    m_timeout.stop();
+
+    for (const QString& server : m_servers) {
+        const QString text = m_server_to_address.value(server, server + " resolves to:\n  N/A (timed out)\n");
+        emit logLine(text, MessageLevel::Launcher);
+    }
+    emitSucceeded();
 }
 
 bool PrintServers::canAbort() const

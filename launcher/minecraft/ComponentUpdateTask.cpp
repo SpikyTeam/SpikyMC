@@ -8,6 +8,7 @@
 #include "ProblemProvider.h"
 #include "Version.h"
 #include "cassert"
+#include "meta/BaseEntity.h"
 #include "meta/Index.h"
 #include "meta/Version.h"
 #include "minecraft/MinecraftInstance.h"
@@ -131,14 +132,21 @@ static LoadResult loadComponent(ComponentPtr component, Task::Ptr& loadTask, Net
             component->m_loaded = true;
             result = LoadResult::LoadedLocal;
         } else {
-            loadTask = APPLICATION->metadataIndex()->loadVersion(component->m_uid, component->m_version, netmode);
-            loadTask->start();
-            if (netmode == Net::Mode::Online)
+            auto task = APPLICATION->metadataIndex()->loadVersion(component->m_uid, component->m_version, netmode);
+            if (!task)
+                return LoadResult::Failed;
+            task->start();
+            if (netmode == Net::Mode::Online) {
+                loadTask = task;
                 result = LoadResult::RequiresRemote;
-            else if (metaVersion->isLoaded())
+            } else if (metaVersion->isLoaded() || metaVersion->status() != Meta::BaseEntity::LoadStatus::NotLoaded) {
+                // Offline: cached metadata is usable even if its hash no longer
+                // matches the (newer) metadata index.
+                component->m_loaded = true;
                 result = LoadResult::LoadedLocal;
-            else
+            } else {
                 result = LoadResult::Failed;
+            }
         }
     }
     return result;

@@ -34,13 +34,13 @@
 
 #include "InstanceDirUpdate.h"
 
-#include <QCheckBox>
+#include <QPointer>
 
 #include "Application.h"
 #include "FileSystem.h"
 
 #include "InstanceList.h"
-#include "ui/dialogs/CustomMessageBox.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 QString askToUpdateInstanceDirName(BaseInstance* instance, const QString& oldName, const QString& newName, QWidget* parent)
 {
@@ -51,6 +51,7 @@ QString askToUpdateInstanceDirName(BaseInstance* instance, const QString& oldNam
     if (renamingMode == "MetadataOnly")
         return QString();
 
+    QPointer<BaseInstance> guard(instance);
     auto oldRoot = instance->instanceRoot();
     auto newDirName = FS::DirNameFromString(newName, APPLICATION->instances()->instanceDirs());
     auto newRoot = FS::PathCombine(QFileInfo(oldRoot).dir().absolutePath(), newDirName);
@@ -61,52 +62,48 @@ QString askToUpdateInstanceDirName(BaseInstance* instance, const QString& oldNam
 
     // Check for conflict
     if (QDir(newRoot).exists()) {
-        QMessageBox::warning(parent, QObject::tr("Cannot rename instance"),
-                             QObject::tr("New instance root (%1) already exists. <br />Only the metadata will be renamed.").arg(newRoot));
+        QmlPromptDialog::information(parent, QObject::tr("Cannot rename instance folder"),
+                                     QObject::tr("The folder %1 already exists.\nOnly the instance name will change.").arg(newRoot));
         return QString();
     }
 
     if (instance->isRunning()) {
-        QMessageBox::warning(parent, QObject::tr("Cannot rename instance folder"),
+        QmlPromptDialog::information(parent, QObject::tr("Cannot rename instance folder"),
                              QObject::tr("The instance folder cannot be renamed while the instance is running.\n\n"
                                          "Only the instance name will be changed. The folder will keep its current name."));
         return QString();
     }
+    if (APPLICATION->instanceInUse(instance->id())) {
+        QmlPromptDialog::information(parent, QObject::tr("Instance in use"),
+                                     QObject::tr("Only the instance name will change. Close the instance window and finish any launch "
+                                                 "before renaming the folder."));
+        return {};
+    }
 
     // Ask if we should rename
     if (renamingMode == "AskEverytime") {
-        auto checkBox = new QCheckBox(QObject::tr("&Remember my choice"), parent);
-        auto dialog =
-            CustomMessageBox::selectable(parent, QObject::tr("Rename instance folder"),
-                                         QObject::tr("Would you also like to rename the instance folder?\n\n"
-                                                     "Old name: %1\n"
-                                                     "New name: %2")
-                                             .arg(oldName, newName),
-                                         QMessageBox::Question, QMessageBox::No | QMessageBox::Yes, QMessageBox::NoButton, checkBox);
-
-        auto res = dialog->exec();
-        if (checkBox->isChecked()) {
-            if (res == QMessageBox::Yes)
-                APPLICATION->settings()->set("InstRenamingMode", "PhysicalDir");
-            else
-                APPLICATION->settings()->set("InstRenamingMode", "MetadataOnly");
-        }
-        if (res == QMessageBox::No)
+        bool remember = false;
+        const auto choice = QmlPromptDialog::choose(
+            parent, QObject::tr("Rename instance folder?"),
+            QObject::tr("Would you also like to rename the instance folder?\n\nCurrent folder: %1\nNew folder: %2")
+                .arg(QFileInfo(oldRoot).fileName(), newDirName),
+            QObject::tr("Rename folder"), QObject::tr("Keep folder name"), {}, &remember);
+        const bool rename = choice == QmlPromptDialog::Choice::Accept;
+        if (remember)
+            APPLICATION->settings()->set("InstRenamingMode", rename ? "PhysicalDir" : "MetadataOnly");
+        if (!rename || !guard)
             return QString();
     }
 
     // Check for linked instances
-    if (!checkLinkedInstances(instance->id(), parent, QObject::tr("Renaming")))
+    if (!checkLinkedInstances(instance->id(), parent, QObject::tr("Renaming")) || !guard || instance->isRunning() ||
+        APPLICATION->instanceInUse(instance->id()))
         return QString();
 
     // Now we can confirm that a renaming is happening
     if (!instance->syncInstanceDirName(newRoot)) {
-        QMessageBox::warning(parent, QObject::tr("Cannot rename instance"),
-                             QObject::tr("An error occurred when performing the following renaming operation: <br/>"
-                                         " - Old instance root: %1<br/>"
-                                         " - New instance root: %2<br/>"
-                                         "Only the metadata is renamed.")
-                                 .arg(oldRoot, newRoot));
+        QmlPromptDialog::information(parent, QObject::tr("Cannot rename instance folder"),
+                                     QObject::tr("Could not move %1 to %2.\nOnly the instance name will change.").arg(oldRoot, newRoot));
         return QString();
     }
     return newRoot;
@@ -116,18 +113,10 @@ bool checkLinkedInstances(const QString& id, QWidget* parent, const QString& ver
 {
     auto linkedInstances = APPLICATION->instances()->getLinkedInstancesById(id);
     if (!linkedInstances.empty()) {
-        auto response = CustomMessageBox::selectable(parent, QObject::tr("There are linked instances"),
-                                                     QObject::tr("The following instance(s) might reference files in this instance:\n\n"
-                                                                 "%1\n\n"
-                                                                 "%2 it could break the other instance(s), \n\n"
-                                                                 "Do you wish to proceed?",
-                                                                 nullptr, linkedInstances.count())
-                                                         .arg(linkedInstances.join("\n"))
-                                                         .arg(verb),
-                                                     QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                            ->exec();
-        if (response != QMessageBox::Yes)
-            return false;
+        return QmlPromptDialog::confirm(parent, QObject::tr("Linked instances"),
+                                        QObject::tr("%1 this instance may break file links in the following instances:\n\n%2")
+                                            .arg(verb, linkedInstances.join("\n")),
+                                        QObject::tr("Continue"), QObject::tr("Cancel"));
     }
     return true;
 }

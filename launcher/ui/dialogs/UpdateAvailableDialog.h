@@ -23,12 +23,11 @@
 
 #include <QDialog>
 
-namespace Ui {
-class UpdateAvailableDialog;
-}
-
 class UpdateAvailableDialog : public QDialog {
     Q_OBJECT
+    Q_PROPERTY(QString headline MEMBER m_headline CONSTANT)
+    Q_PROPERTY(QString summary MEMBER m_summary CONSTANT)
+    Q_PROPERTY(QString notes MEMBER m_notes CONSTANT)
 
    public:
     enum ResultCode {
@@ -41,8 +40,13 @@ class UpdateAvailableDialog : public QDialog {
                                    const QString& availableVersion,
                                    const QString& releaseNotes,
                                    QWidget* parent = 0);
-    ~UpdateAvailableDialog() = default;
+    ~UpdateAvailableDialog() override;
+    Q_INVOKABLE void install() { done(Install); }
+    Q_INVOKABLE void later() { done(DontInstall); }
+    Q_INVOKABLE void skip() { done(Skip); }
 
    private:
-    Ui::UpdateAvailableDialog* ui;
+    QString m_headline;
+    QString m_summary;
+    QString m_notes;
 };

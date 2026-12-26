@@ -54,9 +54,10 @@
 class LaunchController;
 class LocalPeer;
 class InstanceWindow;
-class MainWindow;
+class QmlInstanceWindow;
+class QmlMainWindow;
+class QmlSetupWizard;
 class ViewLogWindow;
-class SetupWizard;
 class GenericPageProvider;
 class QFile;
 class HttpMetaCache;
@@ -190,14 +191,23 @@ class Application : public QApplication {
      */
     bool openJsonEditor(const QString& filename);
 
-    InstanceWindow* showInstanceWindow(MinecraftInstance* instance, const QString& page = QString());
-    MainWindow* showMainWindow(bool minimized = false);
+    QmlInstanceWindow* showInstanceWindow(MinecraftInstance* instance, const QString& page = QString());
+    QmlMainWindow* showMainWindow(bool minimized = false);
     ViewLogWindow* showLogWindow();
+
+    /*! Returns the launch controller for an instance, if a launch is in flight. */
+    LaunchController* controllerForInstance(const QString& instanceId);
+    bool instanceInUse(const QString& instanceId) const;
 
     void updateIsRunning(bool running);
     bool updatesAreAllowed() const;
 
     void ShowGlobalSettings(class QWidget* parent, QString openPage = QString());
+
+    /*! Opens the QML global settings overlay, asking the main window to show it. */
+    void requestGlobalSettings(const QString& page = QString());
+    /*! Notifies all windows that global settings were applied from the QML dialog. */
+    void notifyGlobalSettingsApplied();
 
     bool updaterEnabled();
     static QString updaterBinaryName();
@@ -208,6 +218,7 @@ class Application : public QApplication {
     void updateAllowedChanged(bool status);
     void globalSettingsAboutToOpen();
     void globalSettingsApplied();
+    void globalSettingsRequestedInQml(const QString& page);
 
     void oauthReplyRecieved(QVariantMap);
 
@@ -283,7 +294,7 @@ class Application : public QApplication {
 
     // FIXME: attach to instances instead.
     struct InstanceXtras {
-        InstanceWindow* window = nullptr;
+        QmlInstanceWindow* window = nullptr;
         std::unique_ptr<LaunchController> controller;
     };
     std::map<QString, InstanceXtras> m_instanceExtras;
@@ -295,7 +306,7 @@ class Application : public QApplication {
     bool m_updateRunning = false;
 
     // main window, if any
-    MainWindow* m_mainWindow = nullptr;
+    QmlMainWindow* m_mainWindow = nullptr;
 
     // log window, if any
     ViewLogWindow* m_viewLogWindow = nullptr;
@@ -303,7 +314,7 @@ class Application : public QApplication {
     // peer launcher instance connector - used to implement single instance launcher and signalling
     LocalPeer* m_peerInstance = nullptr;
 
-    SetupWizard* m_setupWizard = nullptr;
+    QmlSetupWizard* m_setupWizard = nullptr;
 
    public:
     QString m_detectedGLFWPath;

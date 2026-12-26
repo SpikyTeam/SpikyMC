@@ -115,6 +115,7 @@ class ResourceFolderModel : public QAbstractListModel {
     [[nodiscard]] bool empty() const { return size() == 0; }
 
     Resource& at(int index) { return *m_resources[index].get(); }
+    Resource::Ptr resourceAt(int index) const { return m_resources.at(index); }
     const Resource& at(int index) const { return *m_resources.at(index).get(); }
     QList<Resource*> selectedResources(const QModelIndexList& indexes);
     QList<Resource*> allResources();
@@ -244,6 +245,8 @@ class ResourceFolderModel : public QAbstractListModel {
      */
     virtual void onParseSucceeded(int ticket, const QString& resourceId);
     virtual void onParseFailed(int ticket, const QString& resourceId);
+    bool confirmResourceChange() const;
+    bool applyResourceChange(const QModelIndexList& indexes, EnableAction action);
 
    protected:
     // Represents the relationship between a column's index (represented by the list index), and it's sorting key.

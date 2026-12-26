@@ -21,6 +21,7 @@
 #include <java/JavaChecker.h>
 #include <launch/LaunchStep.h>
 #include <QHostInfo>
+#include <QTimer>
 
 class PrintServers : public LaunchStep {
     Q_OBJECT
@@ -32,6 +33,9 @@ class PrintServers : public LaunchStep {
 
    private:
     void resolveServer(const QHostInfo& host_info);
+    void finish();
     QMap<QString, QString> m_server_to_address;
     QStringList m_servers;
+    QTimer m_timeout;
+    bool m_finished = false;
 };

@@ -124,6 +124,9 @@ class MinecraftAccount : public QObject, public Usable {
 
     bool hasProfile() const { return data.profileId().size() != 0; }
 
+    /// Whether a skin face can be rendered for this account.
+    bool hasFace() const { return !data.minecraftProfile.skin.data.isEmpty(); }
+
     QString typeString() const
     {
         switch (data.type) {

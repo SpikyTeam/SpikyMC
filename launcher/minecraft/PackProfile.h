@@ -76,6 +76,9 @@ class PackProfile : public QAbstractListModel {
     /// call this to explicitly mark the component list as loaded - this is used to build a new component list from scratch.
     void buildingFromScratch();
 
+    /// whether the component list has been loaded from disk
+    bool isLoaded() const;
+
     /// install more jar mods
     void installJarMods(QStringList selectedFiles);
 
@@ -132,6 +135,7 @@ class PackProfile : public QAbstractListModel {
 
    signals:
     void minecraftChanged();
+    void resolveFinished(bool success, const QString& error);
 
    public:
     /// get the profile component by id

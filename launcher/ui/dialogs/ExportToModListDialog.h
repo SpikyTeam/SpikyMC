@@ -23,33 +23,21 @@
 #include "minecraft/mod/Mod.h"
 #include "modplatform/helpers/ExportToModList.h"
 
-namespace Ui {
-class ExportToModListDialog;
-}
-
 class ExportToModListDialog : public QDialog {
     Q_OBJECT
+    Q_PROPERTY(int count READ count CONSTANT)
 
    public:
-    explicit ExportToModListDialog(QString name, QList<Mod*> mods, QWidget* parent = nullptr);
+    explicit ExportToModListDialog(QString name, QList<Resource::Ptr> mods, QWidget* parent = nullptr);
     ~ExportToModListDialog() override;
 
-    void done(int result) override;
-
-   protected slots:
-    void formatChanged(int index);
-    void triggerImp();
-    void trigger(int /*unused*/) { triggerImp(); };
-    void addExtra(ExportToModList::OptionalData option);
+    int count() const { return m_mods.size(); }
+    Q_INVOKABLE QString render(int format, bool authors, bool url, bool version, bool filename, const QString& pattern) const;
+    Q_INVOKABLE void copy(const QString& text);
+    Q_INVOKABLE void save(int format, const QString& text);
 
    private:
-    QString extension();
-    void enableCustom(bool enabled);
-
+    QList<Resource::Ptr> m_snapshot;
     QList<Mod*> m_mods;
-    bool m_templateChanged;
     QString m_name;
-    ExportToModList::Formats m_format = ExportToModList::Formats::HTML;
-    Ui::ExportToModListDialog* m_ui;
-    static const QHash<ExportToModList::Formats, QString> exampleLines;
 };

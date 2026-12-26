@@ -13,7 +13,7 @@ class AuthFlow : public Task {
     Q_OBJECT
 
    public:
-    enum class Action { Refresh, Login, DeviceCode };
+    enum class Action { Refresh, Login, DeviceCode, ElyCredentials };
 
     explicit AuthFlow(AccountData* data, Action action = Action::Refresh);
     virtual ~AuthFlow() = default;

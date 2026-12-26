@@ -395,11 +395,13 @@ QString PackInstallTask::getVersionForLoader(const QString& uid)
         }
         if (m_version.loader.choose) {
             // Fabric Loader doesn't depend on a given Minecraft version.
-            if (m_version.loader.type == ModPlatform::ModLoaderType::Fabric) {
-                return m_support->chooseVersion(vlist, nullptr);
+            const auto parent = m_version.loader.type == ModPlatform::ModLoaderType::Fabric ? QString() : m_version.minecraft;
+            auto selected = m_support->chooseVersion(vlist, parent);
+            if (selected.isEmpty()) {
+                emitAborted();
+                return {};
             }
-
-            return m_support->chooseVersion(vlist, m_version.minecraft);
+            return selected;
         }
     }
 

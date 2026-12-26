@@ -444,6 +444,37 @@ bool parseRolloutResponse(QByteArray& data, bool& result)
     return true;
 }
 
+bool parseElyYggdrasilResponse(const QByteArray& data, ElyYggdrasilResponse& output)
+{
+    output = {};
+    qDebug() << "Parsing Ely.by Yggdrasil response...";
+    qCDebug(authCredentials()) << data;
+
+    auto obj = Json::requireObject(data, "Ely.by authentication response");
+    if (!obj) {
+        qWarning() << "Failed to parse response from authserver.ely.by as JSON:" << obj.error();
+        return false;
+    }
+
+    const auto& root = obj.value();
+    output.accessToken = root.value("accessToken").toString();
+    output.clientToken = root.value("clientToken").toString();
+
+    const auto selectedProfile = root.value("selectedProfile").toObject();
+    output.profileId = selectedProfile.value("id").toString();
+    output.profileName = selectedProfile.value("name").toString();
+
+    output.error = root.value("error").toString();
+    output.errorMessage = root.value("errorMessage").toString();
+    if (output.errorMessage.isEmpty()) {
+        output.errorMessage = root.value("error_description").toString();
+    }
+    if (output.errorMessage.isEmpty()) {
+        output.errorMessage = root.value("message").toString();
+    }
+    return true;
+}
+
 bool parseMojangResponse(QByteArray& data, Token& output)
 {
     qDebug() << "Parsing Mojang response...";

@@ -36,6 +36,7 @@
  */
 
 #include "ShortcutUtils.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 #include "FileSystem.h"
 
@@ -62,7 +63,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
     QStringList args;
 #if defined(Q_OS_MACOS)
     if (appPath.startsWith("/private/var/")) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"),
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                               QObject::tr("The launcher is in the folder it was extracted from, therefore it cannot create shortcuts."));
         return false;
     }
@@ -71,7 +72,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     QFile iconFile(iconPath);
     if (!iconFile.open(QFile::WriteOnly)) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for application: %1").arg(iconFile.errorString()));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for application: %1").arg(iconFile.errorString()));
         return false;
     }
 
@@ -81,7 +82,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     if (!success) {
         iconFile.remove();
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for application."));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for application."));
         return false;
     }
 #elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
@@ -89,9 +90,10 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
         // AppImage!
         appPath = QProcessEnvironment::systemEnvironment().value(QStringLiteral("APPIMAGE"));
         if (appPath.isEmpty()) {
-            QMessageBox::critical(
+            QmlPromptDialog::information(
                 shortcut.parent, QObject::tr("Create Shortcut"),
                 QObject::tr("Launcher is running as misconfigured AppImage? ($APPIMAGE environment variable is missing)"));
+            return false;
         } else if (appPath.endsWith("/")) {
             appPath.chop(1);
         }
@@ -101,7 +103,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     QFile iconFile(iconPath);
     if (!iconFile.open(QFile::WriteOnly)) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
         return false;
     }
     bool success = icon->icon().pixmap(64, 64).save(&iconFile, "PNG");
@@ -109,7 +111,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     if (!success) {
         iconFile.remove();
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut."));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut."));
         return false;
     }
 
@@ -127,7 +129,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     QFile iconFile(iconPath);
     if (!iconFile.open(QFile::WriteOnly)) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut: %1").arg(iconFile.errorString()));
         return false;
     }
     bool success = icon->icon().pixmap(64, 64).save(&iconFile, "ICO");
@@ -138,12 +140,12 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 
     if (!success) {
         iconFile.remove();
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut."));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Failed to create icon for shortcut."));
         return false;
     }
 
 #else
-    QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Not supported on your platform!"));
+    QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Not supported on your platform!"));
     return false;
 #endif
     args.append({ "--launch", shortcut.instance->uuid() });
@@ -154,7 +156,7 @@ bool createInstanceShortcut(const Shortcut& shortcut, const QString& filePath)
 #if not defined(Q_OS_MACOS)
         iconFile.remove();
 #endif
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"),
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                               QObject::tr("Failed to create %1 shortcut!").arg(shortcut.targetString));
         return false;
     }
@@ -170,14 +172,14 @@ bool createInstanceShortcutOnDesktop(const Shortcut& shortcut)
 
     QString desktopDir = FS::getDesktopDir();
     if (desktopDir.isEmpty()) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Couldn't find desktop?!"));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Could not find the desktop folder."));
         return false;
     }
 
     QString shortcutFilePath = FS::PathCombine(desktopDir, FS::RemoveInvalidFilenameChars(shortcut.name));
     if (!createInstanceShortcut(shortcut, shortcutFilePath))
         return false;
-    QMessageBox::information(shortcut.parent, QObject::tr("Create Shortcut"),
+    QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                              QObject::tr("Created a shortcut to this %1 on your desktop!").arg(shortcut.targetString));
     return true;
 }
@@ -189,7 +191,7 @@ bool createInstanceShortcutInApplications(const Shortcut& shortcut)
 
     QString applicationsDir = FS::getApplicationsDir();
     if (applicationsDir.isEmpty()) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Couldn't find applications folder?!"));
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"), QObject::tr("Could not find the applications folder."));
         return false;
     }
 
@@ -198,7 +200,7 @@ bool createInstanceShortcutInApplications(const Shortcut& shortcut)
 
     QDir applicationsDirQ(applicationsDir);
     if (!applicationsDirQ.mkpath(".")) {
-        QMessageBox::critical(shortcut.parent, QObject::tr("Create Shortcut"),
+        QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                               QObject::tr("Failed to create instances folder in applications folder!"));
         return false;
     }
@@ -207,7 +209,7 @@ bool createInstanceShortcutInApplications(const Shortcut& shortcut)
     QString shortcutFilePath = FS::PathCombine(applicationsDir, FS::RemoveInvalidFilenameChars(shortcut.name));
     if (!createInstanceShortcut(shortcut, shortcutFilePath))
         return false;
-    QMessageBox::information(shortcut.parent, QObject::tr("Create Shortcut"),
+    QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                              QObject::tr("Created a shortcut to this %1 in your applications folder!").arg(shortcut.targetString));
     return true;
 }
@@ -240,7 +242,7 @@ bool createInstanceShortcutInOther(const Shortcut& shortcut)
         shortcutFilePath = shortcutFilePath.mid(0, shortcutFilePath.length() - extension.length());
     if (!createInstanceShortcut(shortcut, shortcutFilePath))
         return false;
-    QMessageBox::information(shortcut.parent, QObject::tr("Create Shortcut"),
+    QmlPromptDialog::information(shortcut.parent, QObject::tr("Create Shortcut"),
                              QObject::tr("Created a shortcut to this %1!").arg(shortcut.targetString));
     return true;
 }

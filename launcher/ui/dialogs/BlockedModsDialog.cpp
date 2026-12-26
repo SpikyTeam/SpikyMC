@@ -24,171 +24,218 @@
  */
 
 #include "BlockedModsDialog.h"
-#include "ui_BlockedModsDialog.h"
 
-#include "Application.h"
-#include "settings/SettingsObject.h"
-#include "modplatform/helpers/HashUtils.h"
+#include <algorithm>
 
 #include <QDebug>
 #include <QDesktopServices>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
-#include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QMimeData>
-#include <QPushButton>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickWidget>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QVariantMap>
 
-BlockedModsDialog::BlockedModsDialog(QWidget* parent, const QString& title, const QString& text, QList<BlockedMod>& mods, QString hash_type)
-    : QDialog(parent), ui(new Ui::BlockedModsDialog), m_mods(mods), m_hashType(hash_type)
+#include "Application.h"
+#include "ui/qml/QmlTypes.h"
+#include "modplatform/helpers/HashUtils.h"
+#include "settings/SettingsObject.h"
+
+BlockedModsDialog::BlockedModsDialog(QWidget* parent,
+                                     const QString& title,
+                                     const QString& text,
+                                     QList<BlockedMod>& mods,
+                                     QString hash_type)
+    : QDialog(parent), m_mods(mods), m_hashType(std::move(hash_type)), m_description(text)
 {
+    setWindowTitle(title);
+    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    setAcceptDrops(true);
+
     m_hashingTask = shared_qobject_ptr<ConcurrentTask>(
-        new ConcurrentTask("MakeHashesTask", APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt()));
+        new ConcurrentTask(QStringLiteral("MakeHashesTask"), APPLICATION->settings()->get("NumberOfConcurrentTasks").toInt()));
     connect(m_hashingTask.get(), &Task::finished, this, &BlockedModsDialog::hashTaskFinished);
 
-    ui->setupUi(this);
-
-    ui->buttonBox->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
-    ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("OK"));
-    connect(ui->openMissingButton, &QPushButton::clicked, this, [this]() { openAll(true); });
-    connect(ui->downloadFolderButton, &QPushButton::clicked, this, &BlockedModsDialog::addDownloadFolder);
+    buildUi();
 
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &BlockedModsDialog::directoryChanged);
 
     qDebug() << "[Blocked Mods Dialog] Mods List:" << mods;
 
-    // defer setup of file system watchers until after the dialog is shown
-    // this allows OS (namely macOS) permission prompts to show after the relevant dialog appears
+    // Defer setup of file system watchers until after the dialog is shown,
+    // matching the legacy dialog's behaviour on platforms with permission prompts.
     QTimer::singleShot(0, this, [this] {
         setupWatch();
         scanPaths();
         update();
     });
-
-    this->setWindowTitle(title);
-    ui->labelDescription->setText(text);
-
-    // force all URL handling as external
-    connect(ui->textBrowserWatched, &QTextBrowser::anchorClicked, this, [](const QUrl url) { QDesktopServices::openUrl(url); });
-
-    setAcceptDrops(true);
-
-    update();
 }
 
 BlockedModsDialog::~BlockedModsDialog()
 {
-    delete ui;
-}
-
-void BlockedModsDialog::dragEnterEvent(QDragEnterEvent* e)
-{
-    if (e->mimeData()->hasUrls()) {
-        e->acceptProposedAction();
+    m_watcher.disconnect(this);
+    if (m_hashingTask) {
+        m_hashingTask->disconnect(this);
+        if (m_hashingTask->isRunning())
+            m_hashingTask->abort();
     }
 }
 
-void BlockedModsDialog::dropEvent(QDropEvent* e)
+void BlockedModsDialog::buildUi()
 {
-    for (QUrl& url : e->mimeData()->urls()) {
-        if (url.scheme().isEmpty()) {  // ensure isLocalFile() works correctly
-            url.setScheme("file");
-        }
+    registerMd3Types();
 
-        if (!url.isLocalFile()) {  // can't drop external files here.
-            continue;
-        }
+    m_quick = new QQuickWidget(this);
+    m_quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    m_quick->setClearColor(Qt::transparent);
+    configureMd3Engine(m_quick->engine());
+    m_quick->rootContext()->setContextProperty(QStringLiteral("blockedMods"), this);
 
-        QString filePath = url.toLocalFile();
-        qDebug() << "[Blocked Mods Dialog] Dropped file:" << filePath;
-        addHashTask(filePath);
+    connect(m_quick, &QQuickWidget::statusChanged, this, [this](QQuickWidget::Status status) {
+        if (status != QQuickWidget::Error)
+            return;
+        for (const auto& error : m_quick->errors())
+            qWarning().noquote() << "QML error:" << error.toString();
+    });
 
-        // watch for changes
-        QFileInfo file = QFileInfo(filePath);
-        QString path = file.dir().absolutePath();
-        qDebug() << "[Blocked Mods Dialog] Adding watch path:" << path;
-        m_watcher.addPath(path);
-    }
-    scanPaths();
-    update();
+    m_quick->setSource(QUrl(QStringLiteral("qrc:/qml/BlockedModsPrompt.qml")));
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(m_quick);
+
+    setMinimumSize(620, 440);
+    resize(820, 620);
 }
 
-void BlockedModsDialog::done(int r)
+QVariantList BlockedModsDialog::mods() const
 {
-    QDialog::done(r);
-    disconnect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &BlockedModsDialog::directoryChanged);
+    QVariantList result;
+    result.reserve(m_mods.size());
+    for (const auto& mod : m_mods) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("name"), mod.name);
+        entry.insert(QStringLiteral("websiteUrl"), mod.websiteUrl);
+        entry.insert(QStringLiteral("hash"), mod.hash);
+        entry.insert(QStringLiteral("matched"), mod.matched);
+        entry.insert(QStringLiteral("localPath"), mod.localPath);
+        result.append(entry);
+    }
+    return result;
+}
+
+QStringList BlockedModsDialog::watchedFolders() const
+{
+    return m_watcher.directories();
+}
+
+bool BlockedModsDialog::allMatched() const
+{
+    return std::ranges::all_of(m_mods, [](const auto& mod) { return mod.matched; });
+}
+
+int BlockedModsDialog::missingCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_mods, [](const auto& mod) { return !mod.matched; }));
+}
+
+bool BlockedModsDialog::busy() const
+{
+    return m_hashingTask && m_hashingTask->isRunning();
+}
+
+void BlockedModsDialog::confirm()
+{
+    accept();
+}
+
+void BlockedModsDialog::cancel()
+{
+    reject();
+}
+
+void BlockedModsDialog::openUrl(const QString& url)
+{
+    if (url.isEmpty())
+        return;
+    QDesktopServices::openUrl(QUrl(url));
 }
 
 void BlockedModsDialog::openAll(bool missingOnly)
 {
-    for (auto& mod : m_mods) {
-        if (!missingOnly || !mod.matched) {
-            QDesktopServices::openUrl(mod.websiteUrl);
-        }
+    for (const auto& mod : m_mods) {
+        if (!missingOnly || !mod.matched)
+            openUrl(mod.websiteUrl);
     }
 }
 
 void BlockedModsDialog::addDownloadFolder()
 {
-    QString dir =
+    const QString dir =
         QFileDialog::getExistingDirectory(this, tr("Select directory where you downloaded the mods"),
-                                          QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), QFileDialog::ShowDirsOnly);
+                                          QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                          QFileDialog::ShowDirsOnly);
+    if (dir.isEmpty())
+        return;
     qDebug() << "[Blocked Mods Dialog] Adding watch path:" << dir;
     m_watcher.addPath(dir);
+    emit watchedFoldersChanged();
     scanPath(dir, true);
+    update();
+}
+
+void BlockedModsDialog::addDroppedUrls(const QVariantList& urls)
+{
+    for (const auto& value : urls) {
+        QUrl url = value.toUrl();
+        if (!url.isValid())
+            url = QUrl(value.toString());
+        if (url.scheme().isEmpty())  // ensure isLocalFile() works correctly
+            url.setScheme(QStringLiteral("file"));
+        if (!url.isLocalFile())
+            continue;
+
+        const QString filePath = url.toLocalFile();
+        qDebug() << "[Blocked Mods Dialog] Dropped file:" << filePath;
+        addHashTask(filePath);
+
+        const QFileInfo file(filePath);
+        const QString path = file.absolutePath();
+        qDebug() << "[Blocked Mods Dialog] Adding watch path:" << path;
+        m_watcher.addPath(path);
+    }
+    emit watchedFoldersChanged();
+    scanPaths();
     update();
 }
 
 /// @brief update UI with current status of the blocked mod detection
 void BlockedModsDialog::update()
 {
-    QString text;
-    QString span;
+    emit modsChanged();
+    emit watchedFoldersChanged();
+    emit busyChanged();
 
-    for (auto& mod : m_mods) {
-        if (mod.matched) {
-            // &#x2714; -> html for HEAVY CHECK MARK : ✔
-            span = QString(tr("<span style=\"color:green\"> &#x2714; Found at %1 </span>")).arg(mod.localPath);
-        } else {
-            // &#x2718; -> html for HEAVY BALLOT X : ✘
-            span = QString(tr("<span style=\"color:red\"> &#x2718; Not Found </span>"));
-        }
-        text += QString(tr("%1: <a href='%2'>%2</a> <p>Hash: %3 %4</p> <br/>")).arg(mod.name, mod.websiteUrl, mod.hash, span);
-    }
-
-    ui->textBrowserModsListing->setText(text);
-
-    QString watching;
-    for (auto& dir : m_watcher.directories()) {
-        QUrl fileURL = QUrl::fromLocalFile(dir);
-        watching += QString("<a href=\"%1\">%2</a><br/>").arg(fileURL.toString(), dir);
-    }
-
-    ui->textBrowserWatched->setText(watching);
-
-if (std::ranges::all_of(m_mods, [](const auto& mod) { return mod.matched; })) {
+    if (allMatched())
         accept();
-    } else {
-        ui->labelModsFound->setText(tr("Please download the missing mods."));
-        ui->openMissingButton->setDisabled(false);
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Skip"));
-    }
 }
 
 /// @brief Signal fired when a watched directory has changed
-/// @param path the path to the changed directory
-void BlockedModsDialog::directoryChanged(QString path)
+void BlockedModsDialog::directoryChanged(const QString& path)
 {
     qDebug() << "[Blocked Mods Dialog] Directory changed:" << path;
     validateMatchedMods();
     scanPath(path, true);
+    update();
 }
 
-/// @brief add the user downloads folder and the global mods folder to the filesystem watcher
+/// @brief add the user downloads folder and the global mods folder to the file system watcher
 void BlockedModsDialog::setupWatch()
 {
     const QString downloadsFolder = APPLICATION->settings()->get("DownloadsDir").toString();
@@ -198,14 +245,16 @@ void BlockedModsDialog::setupWatch()
     watchPath(modsFolder, true);
 }
 
-void BlockedModsDialog::watchPath(QString path, bool watch_recursive)
+void BlockedModsDialog::watchPath(const QString& path, bool watch_recursive)
 {
-    auto to_watch = QFileInfo(path);
+    const auto to_watch = QFileInfo(path);
     if (!to_watch.isReadable()) {
         qWarning() << "[Blocked Mods Dialog] Failed to add Watch Path (unable to read):" << path;
         return;
     }
-    auto to_watch_path = to_watch.canonicalFilePath();
+    const auto to_watch_path = to_watch.canonicalFilePath();
+    if (to_watch_path.isEmpty())
+        return;
     if (m_watcher.directories().contains(to_watch_path))
         return;  // don't watch the same path twice (no loops!)
 
@@ -217,45 +266,37 @@ void BlockedModsDialog::watchPath(QString path, bool watch_recursive)
 
     QDirIterator it(to_watch_path, QDir::Filter::Dirs | QDir::Filter::NoDotAndDotDot, QDirIterator::NoIteratorFlags);
     while (it.hasNext()) {
-        QString watch_dir = QDir(it.next()).canonicalPath();  // resolve symlinks and relative paths
+        const QString watch_dir = QDir(it.next()).canonicalPath();  // resolve symlinks and relative paths
         watchPath(watch_dir, watch_recursive);
     }
 }
 
-/// @brief scan all watched folder
+/// @brief scan all watched folders
 void BlockedModsDialog::scanPaths()
 {
-    for (auto& dir : m_watcher.directories()) {
+    for (const auto& dir : m_watcher.directories())
         scanPath(dir, false);
-    }
     runHashTask();
 }
 
 /// @brief Scan the directory at path, skip paths that do not contain a file name
 ///        of a blocked mod we are looking for
-/// @param path the directory to scan
-void BlockedModsDialog::scanPath(QString path, bool start_task)
+void BlockedModsDialog::scanPath(const QString& path, bool start_task)
 {
-    QDir scan_dir(path);
     QDirIterator scan_it(path, QDir::Filter::Files | QDir::Filter::Hidden, QDirIterator::NoIteratorFlags);
     while (scan_it.hasNext()) {
-        QString file = scan_it.next();
-
-        if (!checkValidPath(file)) {
+        const QString file = scan_it.next();
+        if (!checkValidPath(file))
             continue;
-        }
-
         addHashTask(file);
     }
 
-    if (start_task) {
+    if (start_task)
         runHashTask();
-    }
 }
 
 /// @brief add a hashing task for the file located at path, add the path to the pending set if the hashing task is already running
-/// @param path the path to the local file being hashed
-void BlockedModsDialog::addHashTask(QString path)
+void BlockedModsDialog::addHashTask(const QString& path)
 {
     qDebug() << "[Blocked Mods Dialog] adding a Hash task for" << path << "to the pending set.";
     m_pendingHashPaths.insert(path);
@@ -263,94 +304,80 @@ void BlockedModsDialog::addHashTask(QString path)
 
 /// @brief add a hashing task for the file located at path and connect it to check that hash against
 ///        our blocked mods list
-/// @param path the path to the local file being hashed
-void BlockedModsDialog::buildHashTask(QString path)
+void BlockedModsDialog::buildHashTask(const QString& path)
 {
     auto hash_task = Hashing::createHasher(path, m_hashType);
 
     qDebug() << "[Blocked Mods Dialog] Creating Hash task for path:" << path;
 
     connect(hash_task.get(), &Task::succeeded, this, [this, hash_task, path] { checkMatchHash(hash_task->getResult(), path); });
-    connect(hash_task.get(), &Task::failed, this, [path] { qDebug() << "Failed to hash path:" << path; });
+    connect(hash_task.get(), &Task::failed, this, [path](const QString&) { qDebug() << "Failed to hash path:" << path; });
 
     m_hashingTask->addTask(hash_task);
 }
 
-/// @brief check if the computed hash for the provided path matches a blocked
-///        mod we are looking for
-/// @param hash the computed hash for the provided path
-/// @param path the path to the local file being compared
-void BlockedModsDialog::checkMatchHash(QString hash, QString path)
+/// @brief check if the computed hash for the provided path matches a blocked mod we are looking for
+void BlockedModsDialog::checkMatchHash(const QString& hash, const QString& path)
 {
     bool match = false;
 
     qDebug() << "[Blocked Mods Dialog] Checking for match on hash:" << hash << "| From path:" << path;
 
-    auto downloadDir = QFileInfo(APPLICATION->settings()->get("DownloadsDir").toString()).absoluteFilePath();
-    auto moveFiles = APPLICATION->settings()->get("MoveModsFromDownloadsDir").toBool();
+    const auto downloadDir = QFileInfo(APPLICATION->settings()->get("DownloadsDir").toString()).absoluteFilePath();
+    const auto moveFiles = APPLICATION->settings()->get("MoveModsFromDownloadsDir").toBool();
     for (auto& mod : m_mods) {
-        if (mod.matched) {
+        if (mod.matched)
             continue;
-        }
         if (mod.hash.compare(hash, Qt::CaseInsensitive) == 0) {
             mod.matched = true;
             mod.localPath = path;
-            if (moveFiles) {
+            if (moveFiles)
                 mod.move = QFileInfo(path).absoluteFilePath().startsWith(downloadDir);
-            }
             match = true;
 
             qDebug() << "[Blocked Mods Dialog] Hash match found:" << mod.name << hash << "| From path:" << path;
-
             break;
         }
     }
 
-    if (match) {
+    if (match)
         update();
-    }
 }
 
 /// @brief Check if the name of the file at path matches the name of a blocked mod we are searching for
-/// @param path the path to check
-/// @return boolean: did the path match the name of a blocked mod?
-bool BlockedModsDialog::checkValidPath(QString path)
+bool BlockedModsDialog::checkValidPath(const QString& path)
 {
     const QFileInfo file = QFileInfo(path);
     const QString filename = file.fileName();
 
-    auto compare = [](QString fsFilename, QString metadataFilename) {
+    auto compare = [](const QString& fsFilename, const QString& metadataFilename) {
         return metadataFilename.compare(fsFilename, Qt::CaseInsensitive) == 0;
     };
 
     // super lax compare (but not fuzzy)
     // convert to lowercase
-    // convert all speratores to whitespace
+    // convert all separators to whitespace
     // simplify sequence of internal whitespace to a single space
-    // efectivly compare two strings ignoring all separators and case
+    // effectively compare two strings ignoring all separators and case
     auto laxCompare = [](QString fsfilename, QString metadataFilename) {
-        // allowed character seperators
-        QList<QChar> allowedSeperators = { '-', '+', '.', '_' };
+        const QList<QChar> allowedSeperators = { '-', '+', '.', '_' };
 
-        // copy in lowercase
         auto fsName = fsfilename.toLower();
         auto metaName = metadataFilename.toLower();
 
-        // replace all potential allowed seperatores with whitespace
         for (auto sep : allowedSeperators) {
             fsName = fsName.replace(sep, ' ');
             metaName = metaName.replace(sep, ' ');
         }
 
-        // remove extraneous whitespace
         fsName = fsName.simplified();
         metaName = metaName.simplified();
 
         return fsName.compare(metaName) == 0;
     };
 
-    auto downloadDir = QFileInfo(APPLICATION->settings()->get("DownloadsDir").toString()).absoluteFilePath();
-    auto moveFiles = APPLICATION->settings()->get("MoveModsFromDownloadsDir").toBool();
+    const auto downloadDir = QFileInfo(APPLICATION->settings()->get("DownloadsDir").toString()).absoluteFilePath();
+    const auto moveFiles = APPLICATION->settings()->get("MoveModsFromDownloadsDir").toBool();
     for (auto& mod : m_mods) {
         if (compare(filename, mod.name)) {
             // if the mod is not yet matched and doesn't have a hash then
@@ -358,9 +385,8 @@ bool BlockedModsDialog::checkValidPath(QString path)
             if (!mod.matched && mod.hash.isEmpty()) {
                 mod.matched = true;
                 mod.localPath = path;
-                if (moveFiles) {
+                if (moveFiles)
                     mod.move = QFileInfo(path).absoluteFilePath().startsWith(downloadDir);
-                }
                 return false;
             }
             qDebug() << "[Blocked Mods Dialog] Name match found:" << mod.name << "| From path:" << path;
@@ -381,19 +407,18 @@ void BlockedModsDialog::validateMatchedMods()
     bool changed = false;
     for (auto& mod : m_mods) {
         if (mod.matched) {
-            QFileInfo file = QFileInfo(mod.localPath);
+            const QFileInfo file = QFileInfo(mod.localPath);
             if (!file.exists() || !file.isFile()) {
                 qDebug() << "[Blocked Mods Dialog] File" << mod.localPath << "for mod" << mod.name
-                         << "has vanshed! marking as not matched.";
-                mod.localPath = "";
+                         << "has vanished! marking as not matched.";
+                mod.localPath.clear();
                 mod.matched = false;
                 changed = true;
             }
         }
     }
-    if (changed) {
+    if (changed)
         update();
-    }
 }
 
 /// @brief run hash task or mark a pending run if it is already running
@@ -412,6 +437,7 @@ void BlockedModsDialog::runHashTask()
             }
 
             m_hashingTask->start();
+            emit busyChanged();
         }
     } else {
         qDebug() << "[Blocked Mods Dialog] queueing another run of the hashing task";
@@ -426,6 +452,8 @@ void BlockedModsDialog::hashTaskFinished()
     if (m_rehashPending) {
         qDebug() << "[Blocked Mods Dialog] task finished with a rehash pending, rerunning";
         runHashTask();
+    } else {
+        emit busyChanged();
     }
 }
 

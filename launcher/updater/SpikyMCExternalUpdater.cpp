@@ -24,9 +24,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QMessageBox>
 #include <QProcess>
-#include <QProgressDialog>
 #include <QSettings>
 #include <QTimer>
 #include <algorithm>
@@ -37,12 +35,62 @@
 #include "BuildConfig.h"
 
 #include "ui/dialogs/UpdateAvailableDialog.h"
+#include "ui/qml/QmlPromptDialog.h"
+#include "tasks/Task.h"
+
+namespace {
+class UpdateCheck final : public Task {
+   public:
+    QProcess process;
+    QTimer timeout;
+
+    UpdateCheck()
+    {
+        setAbortable(true);
+        timeout.setSingleShot(true);
+        connect(&timeout, &QTimer::timeout, this, [this] {
+            process.kill();
+            emitFailed(tr("The updater did not respond in time."));
+        });
+        connect(&process, &QProcess::started, this, [this] { timeout.start(60000); });
+        connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (isRunning() && error == QProcess::FailedToStart)
+                emitFailed(process.errorString());
+        });
+        connect(&process, &QProcess::finished, this, [this](int, QProcess::ExitStatus status) {
+            if (!isRunning())
+                return;
+            if (status == QProcess::CrashExit)
+                emitFailed(process.errorString());
+            else
+                emitSucceeded();
+        });
+        connect(this, &Task::finished, &timeout, &QTimer::stop);
+    }
+
+    void executeTask() override
+    {
+        timeout.start(5000);
+        process.start();
+    }
+
+    bool abort() override
+    {
+        if (isRunning()) {
+            process.kill();
+            emitAborted();
+        }
+        return true;
+    }
+};
+}  // namespace
 
 class SpikyMCExternalUpdater::Private {
    public:
     QDir appDir;
     QDir dataDir;
     QTimer updateTimer;
+    std::unique_ptr<UpdateCheck> check;
     bool allowBeta{};
     bool autoCheck{};
     double updateInterval{};
@@ -95,16 +143,11 @@ void SpikyMCExternalUpdater::checkForUpdates()
 
 void SpikyMCExternalUpdater::checkForUpdates(bool triggeredByUser) const
 {
-    QProgressDialog progress(tr("Checking for updates..."), "", 0, 0, priv->parent);
-    progress.setMinimumDuration(0); // Appear immediately without waiting
-    progress.setCancelButton(nullptr);
-    progress.adjustSize();
-    if (triggeredByUser) {
-        progress.show();
-    }
-    QCoreApplication::processEvents();
-
-    QProcess proc;
+    if (priv->check)
+        return;
+    priv->updateTimer.stop();
+    priv->check = std::make_unique<UpdateCheck>();
+    auto& proc = priv->check->process;
     auto exeName = QStringLiteral("%1_updater").arg(BuildConfig.LAUNCHER_APP_BINARY_NAME);
 #ifdef Q_OS_WIN32
     exeName.append(".exe");
@@ -121,75 +164,46 @@ void SpikyMCExternalUpdater::checkForUpdates(bool triggeredByUser) const
         args.append("--pre-release");
     }
 
-    proc.start(priv->appDir.absoluteFilePath(exeName), args);
-    if (auto resultStart = proc.waitForStarted(5000); !resultStart) {
-        auto err = proc.error();
-        qDebug() << "Failed to start updater after 5 seconds."
-                 << "reason:" << err << proc.errorString();
-        auto msgBox =
-            QMessageBox(QMessageBox::Information, tr("Update Check Failed"),
-                        tr("Failed to start after 5 seconds\nReason: %1.").arg(proc.errorString()), QMessageBox::Ok, priv->parent);
-        msgBox.setMinimumWidth(460);
-        msgBox.adjustSize();
-        msgBox.exec();
-        priv->lastCheck = QDateTime::currentDateTime();
-        priv->settings->setValue("last_check", priv->lastCheck.toString(Qt::ISODate));
-        priv->settings->sync();
-        resetAutoCheckTimer();
+    proc.setProgram(priv->appDir.absoluteFilePath(exeName));
+    proc.setArguments(args);
+    if (triggeredByUser) {
+        QmlPromptDialog::runTask(priv->parent, priv->check.get(), tr("Checking for updates…"), tr("Cancel"));
+        finishCheck(true);
+    } else {
+        connect(priv->check.get(), &Task::finished, this, [this] { finishCheck(false); }, Qt::QueuedConnection);
+        priv->check->start();
+    }
+}
+
+void SpikyMCExternalUpdater::finishCheck(bool triggeredByUser) const
+{
+    auto check = std::move(priv->check);
+    priv->lastCheck = QDateTime::currentDateTime();
+    priv->settings->setValue("last_check", priv->lastCheck.toString(Qt::ISODate));
+    priv->settings->sync();
+    resetAutoCheckTimer();
+    if (!check->wasSuccessful()) {
+        if (check->getState() == Task::State::Failed)
+            QmlPromptDialog::information(priv->parent, tr("Update check failed"), check->failReason());
         return;
     }
-    QCoreApplication::processEvents();
-
-    if (auto resultFinished = proc.waitForFinished(60000); !resultFinished) {
-        proc.kill();
-        auto err = proc.error();
-        auto output = proc.readAll();
-        qDebug() << "Updater failed to close after 60 seconds."
-                 << "reason:" << err << proc.errorString();
-        auto msgBox =
-            QMessageBox(QMessageBox::Information, tr("Update Check Failed"),
-                        tr("Updater failed to close 60 seconds\nReason: %1.").arg(proc.errorString()), QMessageBox::Ok, priv->parent);
-        msgBox.setDetailedText(output);
-        msgBox.setMinimumWidth(460);
-        msgBox.adjustSize();
-        msgBox.exec();
-        priv->lastCheck = QDateTime::currentDateTime();
-        priv->settings->setValue("last_check", priv->lastCheck.toString(Qt::ISODate));
-        priv->settings->sync();
-        resetAutoCheckTimer();
-        return;
-    }
-
-    auto exitCode = proc.exitCode();
-
-    auto stdOutput = proc.readAllStandardOutput();
-    auto stdError = proc.readAllStandardError();
-
-    progress.cancel();
-    QCoreApplication::processEvents();
-
+    const int exitCode = check->process.exitCode();
+    auto stdOutput = check->process.readAllStandardOutput();
+    auto stdError = check->process.readAllStandardError();
     switch (exitCode) {
         case 0:
             // no update available
             if (triggeredByUser) {
                 qDebug() << "No update available";
-                auto msgBox = QMessageBox(QMessageBox::Information, tr("No Update Available"), tr("You are running the latest version."),
-                                          QMessageBox::Ok, priv->parent);
-                msgBox.setMinimumWidth(460);
-                msgBox.adjustSize();
-                msgBox.exec();
+                QmlPromptDialog::information(priv->parent, tr("No update available"), tr("You are running the latest version."));
             }
             break;
         case 1:
             // there was an error
             {
                 qDebug() << "Updater subprocess error" << qPrintable(stdError);
-                auto msgBox = QMessageBox(QMessageBox::Warning, tr("Update Check Error"),
-                                          tr("There was an error running the update check."), QMessageBox::Ok, priv->parent);
-                msgBox.setDetailedText(QString(stdError));
-                msgBox.setMinimumWidth(460);
-                msgBox.adjustSize();
-                msgBox.exec();
+                QmlPromptDialog::information(priv->parent, tr("Update check failed"),
+                                             tr("There was an error running the update check.\n%1").arg(QString::fromUtf8(stdError)));
             }
             break;
         case 100:
@@ -211,20 +225,11 @@ void SpikyMCExternalUpdater::checkForUpdates(bool triggeredByUser) const
             // unknown error code
             {
                 qDebug() << "Updater exited with unknown code" << exitCode;
-                auto msgBox = QMessageBox(QMessageBox::Information, tr("Unknown Update Error"),
-                                          tr("The updater exited with an unknown condition.\nExit Code: %1").arg(QString::number(exitCode)),
-                                          QMessageBox::Ok, priv->parent);
-                auto detailTxt = tr("StdOut: %1\nStdErr: %2").arg(QString(stdOutput)).arg(QString(stdError));
-                msgBox.setDetailedText(detailTxt);
-                msgBox.setMinimumWidth(460);
-                msgBox.adjustSize();
-                msgBox.exec();
+                QmlPromptDialog::information(priv->parent, tr("Update check failed"),
+                                             tr("Unexpected exit code: %1\n%2\n%3").arg(exitCode).arg(QString::fromUtf8(stdOutput),
+                                                                                                      QString::fromUtf8(stdError)));
             }
     }
-    priv->lastCheck = QDateTime::currentDateTime();
-    priv->settings->setValue("last_check", priv->lastCheck.toString(Qt::ISODate));
-    priv->settings->sync();
-    resetAutoCheckTimer();
 }
 
 bool SpikyMCExternalUpdater::getAutomaticallyChecksForUpdates()
@@ -314,18 +319,10 @@ void SpikyMCExternalUpdater::offerUpdate(const QString& versionName,
     auto shouldSkip = !triggeredByUser && priv->settings->value(versionTag, false).toBool();
     priv->settings->endGroup();
 
-    if (shouldSkip) {
-        if (triggeredByUser) {
-            auto msgBox = QMessageBox(QMessageBox::Information, tr("No Update Available"), tr("There are no new updates available."),
-                                      QMessageBox::Ok, priv->parent);
-            msgBox.setMinimumWidth(460);
-            msgBox.adjustSize();
-            msgBox.exec();
-        }
+    if (shouldSkip)
         return;
-    }
 
-    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes);
+    UpdateAvailableDialog dlg(BuildConfig.printableVersionString(), versionName, releaseNotes, priv->parent);
 
     auto result = dlg.exec();
     qDebug() << "offer dlg result" << result;
@@ -367,6 +364,8 @@ void SpikyMCExternalUpdater::performUpdate(const QString& versionTag) const
     auto result = proc.startDetached();
     if (!result) {
         qDebug() << "Failed to start updater:" << proc.error() << proc.errorString();
+        QmlPromptDialog::information(priv->parent, tr("Could not start updater"), proc.errorString());
+        return;
     }
     QCoreApplication::exit();
 }

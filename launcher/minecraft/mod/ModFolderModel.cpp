@@ -38,7 +38,7 @@
 #include "ModFolderModel.h"
 
 #include <FileSystem.h>
-#include <QAbstractButton>
+#include <QApplication>
 #include <QDebug>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -57,7 +57,7 @@
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "minecraft/mod/tasks/LocalModParseTask.h"
 #include "modplatform/ModIndex.h"
-#include "ui/dialogs/CustomMessageBox.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 ModFolderModel::ModFolderModel(const QDir& dir, MinecraftInstance* instance, bool isIndexed, bool createDir, QObject* parent)
     : ResourceFolderModel(QDir(dir), instance, isIndexed, createDir, parent)
@@ -470,10 +470,12 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
         return list;
     };
 
+    // Keep resources alive and discard stale selections if a watcher refreshes the list during a prompt.
+    const auto resources = m_resources;
     if (!requiredToEnable.isEmpty() || !requiredToDisable.isEmpty()) {
         const QString title = tr("Confirm toggle");
-        const QString noButton = tr("Only Toggle Selected");
-        const QString yesButton = tr("Toggle Required Mods");
+        const QString noButton = tr("Selected only");
+        const QString yesButton = tr("Include dependencies");
 
         QString message = tr("Toggling these mod(s) will cause changes to other mods.\n");
         QString details;
@@ -496,24 +498,20 @@ bool ModFolderModel::setResourceEnabled(const QModelIndexList& indexes, EnableAc
         }
         message += tr("Do you want to automatically apply these related changes?\nIgnoring them may break the game.");
 
-        auto* box = CustomMessageBox::selectable(nullptr, title, message, QMessageBox::Warning,
-                                                 QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
-        box->button(QMessageBox::No)->setText(noButton);
-        box->button(QMessageBox::Yes)->setText(yesButton);
-        box->setDetailedText(details);
-
-        auto response = box->exec();
-
-        if (response == QMessageBox::Yes) {
+        const auto response = QmlPromptDialog::choose(QApplication::activeWindow(), title, message + "\n\n" + details,
+                                                       yesButton, noButton, tr("Cancel"));
+        if (response == QmlPromptDialog::Choice::Accept) {
             toEnable |= requiredToEnable;
             toDisable |= requiredToDisable;
-        } else if (response == QMessageBox::Cancel) {
+        } else if (response == QmlPromptDialog::Choice::Cancel) {
             return false;
         }
     }
 
-    auto disableStatus = ResourceFolderModel::setResourceEnabled(toList(toDisable), EnableAction::DISABLE);
-    auto enableStatus = ResourceFolderModel::setResourceEnabled(toList(toEnable), EnableAction::ENABLE);
+    if (!confirmResourceChange() || resources != m_resources)
+        return false;
+    auto disableStatus = applyResourceChange(toList(toDisable), EnableAction::DISABLE);
+    auto enableStatus = applyResourceChange(toList(toEnable), EnableAction::ENABLE);
     return disableStatus && enableStatus;
 }
 

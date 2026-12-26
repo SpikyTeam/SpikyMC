@@ -345,14 +345,14 @@ bool InstanceList::trashInstance(const InstanceId& id)
     qDebug() << "Will trash instance" << id;
     QString trashedLoc;
 
-    if (m_instanceGroupIndex.remove(id) != 0) {
-        decreaseGroupCount(cachedGroupId);
-        saveGroupList();
-    }
-
     if (!FS::trash(inst->instanceRoot(), &trashedLoc)) {
         qWarning() << "Trash of instance" << id << "has not been completely successful...";
         return false;
+    }
+
+    if (m_instanceGroupIndex.remove(id) != 0) {
+        decreaseGroupCount(cachedGroupId);
+        saveGroupList();
     }
 
     qDebug() << "Instance" << id << "has been trashed by the launcher.";
@@ -618,6 +618,7 @@ void InstanceList::add(std::vector<std::unique_ptr<MinecraftInstance>>& t)
         MinecraftInstance* inst = ptr.get();
         m_instances.push_back(std::move(ptr));
         connect(inst, &MinecraftInstance::propertiesChanged, this, [this, inst]() { propertiesChanged(inst); });
+        connect(inst, &MinecraftInstance::runningStatusChanged, this, [this, inst](bool) { propertiesChanged(inst); });
     }
     endInsertRows();
 }

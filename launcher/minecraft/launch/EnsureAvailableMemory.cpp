@@ -19,7 +19,7 @@
 #include "EnsureAvailableMemory.h"
 
 #include "HardwareInfo.h"
-#include "ui/dialogs/CustomMessageBox.h"
+#include "ui/qml/QmlPromptDialog.h"
 
 EnsureAvailableMemory::EnsureAvailableMemory(LaunchTask* parent, MinecraftInstance* instance) : LaunchStep(parent), m_instance(instance) {}
 
@@ -50,12 +50,7 @@ void EnsureAvailableMemory::executeTask()
     bool shouldAbort = false;
 
     if (m_instance->settings()->get("LowMemWarning").toBool()) {
-        auto* dialog = CustomMessageBox::selectable(nullptr, tr("High memory pressure"), text, QMessageBox::Icon::Warning,
-                                                    QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No,
-                                                    QMessageBox::StandardButton::No);
-
-        shouldAbort = dialog->exec() == QMessageBox::No;
-        dialog->deleteLater();
+        shouldAbort = !QmlPromptDialog::confirm(nullptr, tr("High memory pressure"), text, tr("Launch anyway"), tr("Cancel"));
     }
 
     const auto message = tr("The system is under high memory pressure");
@@ -83,7 +78,7 @@ void EnsureAvailableMemory::executeTask()
         bool shouldAbort = false;
 
         if (m_instance->settings()->get("LowMemWarning").toBool()) {
-            auto* dialog = CustomMessageBox::selectable(
+            shouldAbort = !QmlPromptDialog::confirm(
                 nullptr, tr("Low free memory"),
                 tr("There might not be enough free RAM to launch this instance with the current memory settings.\n\n"
                    "Maximum allocated: %1 MiB\nFree: %2 MiB (out of %3 MiB total)\n\n"
@@ -91,11 +86,7 @@ void EnsureAvailableMemory::executeTask()
                     .arg(max)
                     .arg(available)
                     .arg(HardwareInfo::totalRamMiB()),
-                QMessageBox::Icon::Warning, QMessageBox::StandardButton::Yes | QMessageBox::StandardButton::No,
-                QMessageBox::StandardButton::No);
-
-            shouldAbort = dialog->exec() == QMessageBox::No;
-            dialog->deleteLater();
+                tr("Launch anyway"), tr("Cancel"));
         }
 
         const auto message = tr("Not enough RAM available to launch this instance");
