@@ -83,14 +83,14 @@ class InstanceWindowController : public QObject {
 
     InstanceLogModel* log() const { return m_log; }
     QSortFilterProxyModel* logView() const { return m_logView; }
-    ResourceListModel* mods() const { return m_mods; }
-    ResourceListModel* resourcePacks() const { return m_resourcePacks; }
-    ResourceListModel* shaderPacks() const { return m_shaderPacks; }
-    ResourceListModel* dataPacks() const { return m_dataPacks; }
-    WorldListModel* worlds() const { return m_worlds; }
-    ServerListModel* servers() const { return m_servers; }
-    ScreenshotListModel* screenshots() const { return m_screenshots; }
-    ResourceBrowserController* resourceBrowser() const { return m_resourceBrowser; }
+    ResourceListModel* mods();
+    ResourceListModel* resourcePacks();
+    ResourceListModel* shaderPacks();
+    ResourceListModel* dataPacks();
+    WorldListModel* worlds();
+    ServerListModel* servers();
+    ScreenshotListModel* screenshots();
+    ResourceBrowserController* resourceBrowser();
 
     Q_INVOKABLE void launch();
     Q_INVOKABLE void stop();
@@ -127,6 +127,7 @@ class InstanceWindowController : public QObject {
     void toastRequested(const QString& message);
     void errorOccurred(const QString& title, const QString& message);
     void closeRequested();
+    void resourceBrowserRequested();
 
    private:
     void attachLaunchController();

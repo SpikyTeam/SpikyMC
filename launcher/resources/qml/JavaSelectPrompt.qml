@@ -17,11 +17,6 @@ Rectangle {
     readonly property bool canSelect: !javaSelect.detecting && javaSelect.confirmEnabled
                                       && filtered.some(item => item.index === javaSelect.selectedIndex)
 
-    onFilteredChanged: {
-        if (filtered.length && !filtered.some(item => item.index === javaSelect.selectedIndex))
-            javaSelect.select(filtered[0].index);
-    }
-
     readonly property var filtered: {
         const items = javaSelect.installations;
         const needle = root.searchText.trim().toLowerCase();
@@ -41,12 +36,6 @@ Rectangle {
     Shortcut {
         sequences: ["Esc"]
         onActivated: javaSelect.cancel()
-    }
-
-    Shortcut {
-        sequences: ["Return", "Enter"]
-        enabled: root.canSelect
-        onActivated: javaSelect.confirm()
     }
 
     ColumnLayout {
@@ -212,6 +201,20 @@ Rectangle {
                 }
                 Keys.onDownPressed: (event) => {
                     if (currentIndex < count - 1) currentIndex += 1;
+                    event.accepted = true;
+                }
+                Keys.onReturnPressed: (event) => {
+                    if (currentIndex >= 0 && currentIndex < root.filtered.length) {
+                        javaSelect.select(root.filtered[currentIndex].index);
+                        javaSelect.confirm();
+                    }
+                    event.accepted = true;
+                }
+                Keys.onEnterPressed: (event) => {
+                    if (currentIndex >= 0 && currentIndex < root.filtered.length) {
+                        javaSelect.select(root.filtered[currentIndex].index);
+                        javaSelect.confirm();
+                    }
                     event.accepted = true;
                 }
 

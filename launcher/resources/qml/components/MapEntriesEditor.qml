@@ -26,6 +26,7 @@ ColumnLayout {
     Connections {
         target: globalSettings
         function onLoaded() { root.reload(); }
+        function onSaved() { root.reload(); }
     }
 
     function reload() {
@@ -56,7 +57,6 @@ ColumnLayout {
         // array, so the text field keeps focus while the user types.
         root.rows[index].key = key;
         root.rows[index].value = value;
-        root.commit();
     }
 
     function addRow() {
@@ -119,7 +119,15 @@ ColumnLayout {
                 Layout.minimumWidth: 140
                 label: root.keyLabel
                 containerColor: Md3.surfaceContainerLow
+                readonly property bool missing: keyField.text.trim().length === 0
+                                                  && valueField.text.trim().length > 0
+                error: missing
+                helperText: missing ? qsTr("This field is required.") : ""
                 onEdited: root.updateRow(entryRow.index, keyField.text, valueField.text)
+                onEditingFinished: {
+                    root.updateRow(entryRow.index, keyField.text, valueField.text);
+                    root.commit();
+                }
             }
 
             Md3TextField {
@@ -128,7 +136,15 @@ ColumnLayout {
                 Layout.preferredWidth: 340
                 label: root.valueLabel
                 containerColor: Md3.surfaceContainerLow
+                readonly property bool missing: root.requireValue && keyField.text.trim().length > 0
+                                                  && valueField.text.trim().length === 0
+                error: missing
+                helperText: missing ? qsTr("This field is required.") : ""
                 onEdited: root.updateRow(entryRow.index, keyField.text, valueField.text)
+                onEditingFinished: {
+                    root.updateRow(entryRow.index, keyField.text, valueField.text);
+                    root.commit();
+                }
             }
 
             Md3IconButton {

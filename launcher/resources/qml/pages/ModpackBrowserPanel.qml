@@ -14,6 +14,7 @@ Item {
 
     property var browser: null
     property bool compact: width < 760
+    readonly property bool popupOpen: sortCombo.opened || versionCombo.opened
 
     readonly property var currentVersion: {
         if (!browser || browser.selectedVersionIndex < 0 ||
@@ -89,6 +90,7 @@ Item {
             }
 
             Md3ComboBox {
+                id: sortCombo
                 Layout.preferredWidth: root.compact ? 150 : 220
                 label: qsTr("Sort")
                 model: root.browser ? root.browser.sortOptions : []
@@ -437,6 +439,7 @@ Item {
                             }
 
                             Md3ComboBox {
+                                id: versionCombo
                                 Layout.fillWidth: true
                                 label: qsTr("Version")
                                 model: root.browser ? root.browser.versions : []

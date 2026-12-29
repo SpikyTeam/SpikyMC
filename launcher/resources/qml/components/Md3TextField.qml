@@ -25,7 +25,8 @@ Item {
     property bool showClearButton: false
     property bool error: false
     property string helperText: ""
-    property color containerColor: "transparent"
+    property color containerColor: Md3.surface
+    property bool _suppressEdited: false
 
     readonly property alias inputActiveFocus: input.activeFocus
 
@@ -133,7 +134,7 @@ Item {
         verticalAlignment: TextInput.AlignVCenter
         onAccepted: root.accepted()
         onEditingFinished: root.editingFinished()
-        onTextEdited: root.edited()
+        onTextEdited: if (!root._suppressEdited) root.edited()
     }
 
     Md3IconButton {
@@ -145,7 +146,9 @@ Item {
         tooltip: qsTr("Clear")
         accessibleName: qsTr("Clear text")
         onClicked: {
+            root._suppressEdited = true;
             input.clear();
+            root._suppressEdited = false;
             root.edited();
             input.forceActiveFocus();
         }

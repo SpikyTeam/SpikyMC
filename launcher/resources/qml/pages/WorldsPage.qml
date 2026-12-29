@@ -11,6 +11,7 @@ Item {
     id: page
 
     readonly property var worldModel: instanceWindow.worlds
+    readonly property bool dialogOpen: worldMenu.opened || deleteDialog.opened
 
     function lastPlayedText(value) {
         if (!value || !value.getTime || value.getTime() <= 0)

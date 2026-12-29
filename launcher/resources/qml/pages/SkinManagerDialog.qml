@@ -837,6 +837,7 @@ Popup {
             id: renameField
             Layout.fillWidth: true
             label: qsTr("Skin name")
+            containerColor: Md3.surfaceContainerHigh
             placeholderText: qsTr("My skin")
             maximumLength: 64
             onAccepted: if (renameDialog.confirmEnabled) renameDialog.confirm()

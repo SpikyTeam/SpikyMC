@@ -167,35 +167,72 @@ void rasterizeTriangle(const RenderContext& ctx, const ProjectedVertex& v0, cons
     const int texH = texture.height();
     if (texW <= 0 || texH <= 0)
         return;
+    const uchar* texBits = texture.constBits();
+    const qsizetype texStride = texture.bytesPerLine();
+    if (!texBits)
+        return;
+
+    // Barycentric edge functions are linear in screen space, so evaluate them
+    // once at the top-left sample and step them across each row.  This avoids
+    // three multiplications per pixel while producing identical coverage.
+    const float px0 = static_cast<float>(minX) + 0.5f;
+    const float py0 = static_cast<float>(minY) + 0.5f;
+    const auto edgeAt = [&](const QVector2D& a, const QVector2D& b, float px, float py) {
+        return ((b.x() - a.x()) * (py - a.y()) - (b.y() - a.y()) * (px - a.x())) * invArea;
+    };
+    const float dw0dx = -(v2.screen.y() - v1.screen.y()) * invArea;
+    const float dw0dy = (v2.screen.x() - v1.screen.x()) * invArea;
+    const float dw1dx = -(v0.screen.y() - v2.screen.y()) * invArea;
+    const float dw1dy = (v0.screen.x() - v2.screen.x()) * invArea;
+    float rowW0 = edgeAt(v1.screen, v2.screen, px0, py0);
+    float rowW1 = edgeAt(v2.screen, v0.screen, px0, py0);
+
+    const float u2 = v2.uv.x() * v2.invW;
+    const float v2y = v2.uv.y() * v2.invW;
+    const float du0 = v0.uv.x() * v0.invW - u2;
+    const float dv0 = v0.uv.y() * v0.invW - v2y;
+    const float du1 = v1.uv.x() * v1.invW - u2;
+    const float dv1 = v1.uv.y() * v1.invW - v2y;
+
+    const float depth2 = v2.depth;
+    const float dd0 = v0.depth - depth2;
+    const float dd1 = v1.depth - depth2;
+    const float invW2 = v2.invW;
+    const float di0 = v0.invW - invW2;
+    const float di1 = v1.invW - invW2;
+
+    float* const depthBase = ctx.depth->data();
+    uchar* const dstBits = ctx.image->bits();
+    const qsizetype dstStride = ctx.image->bytesPerLine();
 
     for (int y = minY; y <= maxY; ++y) {
-        QRgb* dstLine = reinterpret_cast<QRgb*>(ctx.image->scanLine(y));
-        const float py = y + 0.5f;
-        for (int x = minX; x <= maxX; ++x) {
-            const QVector2D p(x + 0.5f, py);
-            const float w0 = edgeFunction(v1.screen, v2.screen, p) * invArea;
-            const float w1 = edgeFunction(v2.screen, v0.screen, p) * invArea;
+        QRgb* dstLine = reinterpret_cast<QRgb*>(dstBits + static_cast<qsizetype>(y) * dstStride);
+        float* depthRow = depthBase + static_cast<size_t>(y) * static_cast<size_t>(ctx.width);
+        float w0 = rowW0;
+        float w1 = rowW1;
+
+        for (int x = minX; x <= maxX; ++x, w0 += dw0dx, w1 += dw1dx) {
             const float w2 = 1.0f - w0 - w1;
             if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f)
                 continue;
 
-            const float depth = w0 * v0.depth + w1 * v1.depth + w2 * v2.depth;
-            const int depthIndex = y * ctx.width + x;
-            if (depth >= (*ctx.depth)[depthIndex])
+            const float depth = depth2 + w0 * dd0 + w1 * dd1;
+            if (depth >= depthRow[x])
                 continue;
 
-            const float invW = w0 * v0.invW + w1 * v1.invW + w2 * v2.invW;
+            const float invW = invW2 + w0 * di0 + w1 * di1;
             if (invW <= 0.0f)
                 continue;
-            const float tu = (w0 * v0.uv.x() * v0.invW + w1 * v1.uv.x() * v1.invW + w2 * v2.uv.x() * v2.invW) / invW;
-            const float tv = (w0 * v0.uv.y() * v0.invW + w1 * v1.uv.y() * v1.invW + w2 * v2.uv.y() * v2.invW) / invW;
+            const float tu = (u2 + w0 * du0 + w1 * du1) / invW;
+            const float tv = (v2y + w0 * dv0 + w1 * dv1) / invW;
 
             int texX = static_cast<int>(std::floor(tu));
             int texY = static_cast<int>(std::floor(tv));
             texX = std::clamp(texX, 0, texW - 1);
             texY = std::clamp(texY, 0, texH - 1);
 
-            const QRgb src = reinterpret_cast<const QRgb*>(texture.constScanLine(texY))[texX];
+            const QRgb src = *reinterpret_cast<const QRgb*>(texBits + static_cast<qsizetype>(texY) * texStride
+                                                              + static_cast<qsizetype>(texX) * 4);
             const int alpha = qAlpha(src);
             if (alpha < 25)
                 continue;
@@ -212,8 +249,11 @@ void rasterizeTriangle(const RenderContext& ctx, const ProjectedVertex& v0, cons
             const int outB = std::min(255, (blue * alpha) / 255 + (qBlue(dst) * invAlpha) / 255);
             const int outA = std::min(255, alpha + (dstA * invAlpha) / 255);
             dst = qRgba(outR, outG, outB, outA);
-            (*ctx.depth)[depthIndex] = depth;
+            depthRow[x] = depth;
         }
+
+        rowW0 += dw0dy;
+        rowW1 += dw1dy;
     }
 }
 

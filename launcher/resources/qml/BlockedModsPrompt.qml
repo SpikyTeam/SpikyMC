@@ -18,18 +18,24 @@ Rectangle {
 
     Shortcut {
         sequence: "Esc"
+        enabled: !blockedMods.busy
         onActivated: blockedMods.cancel()
     }
 
     DropArea {
         anchors.fill: parent
+        enabled: !blockedMods.busy
         onEntered: (drag) => {
+            if (blockedMods.busy)
+                return;
             root.dragActive = true;
             drag.acceptProposedAction();
         }
         onExited: root.dragActive = false
         onDropped: (drop) => {
             root.dragActive = false;
+            if (blockedMods.busy)
+                return;
             blockedMods.addDroppedUrls(drop.urls);
             drop.acceptProposedAction();
         }
@@ -168,21 +174,26 @@ Rectangle {
                         Layout.fillWidth: true
                         visible: (modCard.modelData.websiteUrl || "").length > 0
                         implicitHeight: urlRow.implicitHeight
-                        activeFocusOnTab: visible
+                        activeFocusOnTab: visible && !blockedMods.busy
+                        enabled: !blockedMods.busy
+                        opacity: blockedMods.busy ? 0.38 : 1.0
                         Accessible.role: Accessible.Link
                         Accessible.name: modCard.modelData.websiteUrl || ""
-                        Accessible.focusable: true
+                        Accessible.focusable: !blockedMods.busy
                         Accessible.onPressAction: blockedMods.openUrl(modCard.modelData.websiteUrl || "")
                         Keys.onReturnPressed: (event) => {
-                            blockedMods.openUrl(modCard.modelData.websiteUrl || "");
+                            if (!blockedMods.busy)
+                                blockedMods.openUrl(modCard.modelData.websiteUrl || "");
                             event.accepted = true;
                         }
                         Keys.onEnterPressed: (event) => {
-                            blockedMods.openUrl(modCard.modelData.websiteUrl || "");
+                            if (!blockedMods.busy)
+                                blockedMods.openUrl(modCard.modelData.websiteUrl || "");
                             event.accepted = true;
                         }
                         Keys.onSpacePressed: (event) => {
-                            blockedMods.openUrl(modCard.modelData.websiteUrl || "");
+                            if (!blockedMods.busy)
+                                blockedMods.openUrl(modCard.modelData.websiteUrl || "");
                             event.accepted = true;
                         }
 
@@ -204,7 +215,8 @@ Rectangle {
                                 color: Md3.primary
                                 font.family: Md3.fontFamily
                                 font.pixelSize: Md3.bodySmall
-                                font.underline: urlMouse.containsMouse || urlItem.activeFocus
+                                font.underline: !blockedMods.busy
+                                                && (urlMouse.containsMouse || urlItem.activeFocus)
                                 elide: Text.ElideMiddle
                             }
                         }
@@ -222,6 +234,7 @@ Rectangle {
                         MouseArea {
                             id: urlMouse
                             anchors.fill: parent
+                            enabled: !blockedMods.busy
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
@@ -315,6 +328,7 @@ Rectangle {
                     text: qsTr("Add Download Folder")
                     icon: "folder_open"
                     variant: "tonal"
+                    enabled: !blockedMods.busy
                     onClicked: blockedMods.addDownloadFolder()
                 }
 
@@ -342,19 +356,21 @@ Rectangle {
                 text: qsTr("Open Missing")
                 icon: "open_in_new"
                 variant: "tonal"
-                enabled: blockedMods.missingCount > 0
+                enabled: !blockedMods.busy && blockedMods.missingCount > 0
                 onClicked: blockedMods.openAll(true)
             }
 
             Md3Button {
                 text: qsTr("Cancel")
                 variant: "text"
+                enabled: !blockedMods.busy
                 onClicked: blockedMods.cancel()
             }
 
             Md3Button {
                 text: blockedMods.allMatched ? qsTr("OK") : qsTr("Skip")
                 variant: "filled"
+                enabled: !blockedMods.busy
                 onClicked: blockedMods.confirm()
             }
         }
@@ -362,7 +378,7 @@ Rectangle {
 
     // ---- Drag and drop overlay ---------------------------------------------
     Rectangle {
-        visible: root.dragActive
+        visible: root.dragActive && !blockedMods.busy
         anchors.fill: parent
         anchors.margins: 10
         radius: Md3.shapeLarge

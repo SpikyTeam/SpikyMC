@@ -18,6 +18,21 @@ Rectangle {
             return qsTr("%1 - Server %2").arg(name).arg(address.text.trim());
         return name;
     }
+    readonly property string resolvedName: shortcutName.text.trim() || root.suggestedName
+    readonly property bool canCreate: root.resolvedName.trim().length > 0
+                                      && (root.mode !== "world" || world.currentIndex >= 0)
+                                      && (root.mode !== "server" || address.text.trim().length > 0)
+
+    function submit() {
+        if (!root.canCreate)
+            return;
+        shortcutPrompt.createShortcut(root.resolvedName,
+                                      root.iconKey, destination.currentIndex, account.currentIndex,
+                                      root.mode === "world" ? world.currentIndex : -1,
+                                      root.mode === "server" ? address.text.trim() : "");
+    }
+
+    Component.onCompleted: shortcutName.forceInputFocus()
 
     ColumnLayout {
         anchors.fill: parent
@@ -72,6 +87,10 @@ Rectangle {
                 placeholderText: root.suggestedName
                 maximumLength: 128
                 showClearButton: true
+                error: shortcutPrompt.errorText.length > 0
+                helperText: shortcutPrompt.errorText
+                onEdited: shortcutPrompt.clearError()
+                onAccepted: root.submit()
             }
         }
         Md3ComboBox {
@@ -129,10 +148,13 @@ Rectangle {
             visible: root.mode === "server"
             label: qsTr("Server address")
             placeholderText: qsTr("play.example.org:25565")
+            onEdited: shortcutPrompt.clearError()
+            onAccepted: root.submit()
         }
         Text {
             Layout.fillWidth: true
-            text: qsTr("Name: %1").arg(shortcutName.text.trim() || root.suggestedName)
+            visible: shortcutPrompt.errorText.length === 0
+            text: qsTr("Name: %1").arg(root.resolvedName)
             textFormat: Text.PlainText
             font.family: Md3.fontFamily
             font.pixelSize: Md3.bodySmall
@@ -150,12 +172,8 @@ Rectangle {
             Md3Button {
                 text: qsTr("Create shortcut")
                 icon: "open_in_new"
-                enabled: (root.mode !== "world" || world.currentIndex >= 0)
-                         && (root.mode !== "server" || address.text.trim().length > 0)
-                onClicked: shortcutPrompt.createShortcut(shortcutName.text.trim() || root.suggestedName,
-                                                          root.iconKey, destination.currentIndex, account.currentIndex,
-                                                          root.mode === "world" ? world.currentIndex : -1,
-                                                          root.mode === "server" ? address.text.trim() : "")
+                enabled: root.canCreate
+                onClicked: root.submit()
             }
         }
     }

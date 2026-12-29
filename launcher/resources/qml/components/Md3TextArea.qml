@@ -13,10 +13,9 @@ Item {
     property alias placeholderText: input.placeholderText
     property alias readOnly: input.readOnly
     property alias wrapMode: input.wrapMode
-    property alias font: input.font
     property bool monospace: false
     property int maximumLength: 0
-    property color containerColor: "transparent"
+    property color containerColor: Md3.surface
 
     signal edited()
 
@@ -71,6 +70,7 @@ Item {
                 const previous = cursorPosition;
                 remove(root.maximumLength, length);
                 cursorPosition = Math.min(previous, root.maximumLength);
+                root.edited();
             }
         }
     }

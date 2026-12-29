@@ -190,19 +190,26 @@ TranslationsModel::TranslationsModel(const QString& path, QObject* parent) : QAb
 {
     d = std::make_unique<Private>();
     d->m_dir.setPath(path);
-    d->m_selectedLanguage = APPLICATION->settings()->get("Language").toString();
+    const QString configuredLanguage = APPLICATION->settings()->get("Language").toString();
+    d->m_selectedLanguage = configuredLanguage;
     FS::ensureFolderPathExists(path);
     reloadLocalFiles();
-    if (!d->m_selectedLanguage.isEmpty() && findLanguageAsOptional(d->m_selectedLanguage).has_value()) {
-        selectLanguage(d->m_selectedLanguage);
-    }
-
-    // Avoid starting the language-index download on every launch.  The index
-    // is fetched lazily when language settings (or the setup wizard) need it;
-    // an explicit non-default language that is not available locally still
-    // triggers the download so it can be resolved and installed.
-    if (!d->m_selectedLanguage.isEmpty() && !findLanguageAsOptional(d->m_selectedLanguage).has_value())
+    if (configuredLanguage.isEmpty()) {
+        // No explicit language yet: use the default for now and let the
+        // language index resolve the system language once it arrives.
+        d->m_noLanguageSet = true;
+        applyLanguage(QString());
+    } else if (findLanguageAsOptional(configuredLanguage).has_value()) {
+        d->m_noLanguageSet = false;
+        applyLanguage(configuredLanguage);
+    } else {
+        // Avoid starting the language-index download on every launch.  The
+        // index is fetched lazily when language settings (or the setup wizard)
+        // need it; an explicit non-default language that is not available
+        // locally still triggers the download so it can be resolved and
+        // installed.
         downloadIndex();
+    }
 
     d->watcher = new QFileSystemWatcher(this);
     connect(d->watcher, &QFileSystemWatcher::directoryChanged, this, &TranslationsModel::translationDirChanged);
@@ -214,10 +221,8 @@ TranslationsModel::~TranslationsModel() = default;
 void TranslationsModel::translationDirChanged(const QString& path)
 {
     qDebug() << "Dir changed:" << path;
-    if (!d->m_noLanguageSet) {
-        reloadLocalFiles();
-    }
-    selectLanguage(selectedLanguage());
+    reloadLocalFiles();
+    applyLanguage(selectedLanguage());
 }
 
 void TranslationsModel::indexReceived()
@@ -231,9 +236,9 @@ void TranslationsModel::indexReceived()
         if (!findLanguageAsOptional(language).has_value()) {
             language = getSystemLanguage();
         }
-        selectLanguage(language);
-        APPLICATION->settings()->set("Language", selectedLanguage());
-        d->m_noLanguageSet = false;
+        // Keep following the system language until the user explicitly picks
+        // one: this must not be persisted as an explicit selection.
+        applyLanguage(language);
     }
 
     if (selectedLanguage() != g_defaultLangCode) {
@@ -399,6 +404,7 @@ QVariant TranslationsModel::data(const QModelIndex& index, const int role) const
                 }
             }
             qWarning("TranslationModel::data not implemented when role is DisplayRole");
+            return {};
         }
         case Qt::ToolTipRole: {
             return tr("%1:\n%2 translated\n%3 fuzzy\n%4 total")
@@ -468,15 +474,18 @@ void TranslationsModel::setUseSystemLocale(const bool useSystemLocale) const
 
 bool TranslationsModel::selectLanguage(QString key) const
 {
+    d->m_noLanguageSet = key.isEmpty();
+    return applyLanguage(std::move(key));
+}
+
+bool TranslationsModel::applyLanguage(QString key) const
+{
     QString& langCode = key;
     auto langPtr = findLanguageAsOptional(key);
 
-    if (langCode.isEmpty()) {
-        d->m_noLanguageSet = true;
-    }
-
     if (!langPtr.has_value()) {
-        qWarning() << "Selected invalid language" << key << ", defaulting to" << g_defaultLangCode;
+        if (!key.isEmpty())
+            qWarning() << "Selected invalid language" << key << ", defaulting to" << g_defaultLangCode;
         langCode = g_defaultLangCode;
     } else {
         langCode = langPtr->key;
@@ -678,7 +687,7 @@ void TranslationsModel::dlGood()
     qDebug() << "Got translation:" << d->m_downloadingTranslation;
 
     if (d->m_downloadingTranslation == d->m_selectedLanguage) {
-        selectLanguage(d->m_selectedLanguage);
+        applyLanguage(d->m_selectedLanguage);
     }
     d->m_downloadJob.reset();
     downloadNext();

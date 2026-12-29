@@ -10,38 +10,6 @@
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 
-namespace {
-QString loaderName(MinecraftInstance* instance)
-{
-    if (!instance)
-        return QStringLiteral("Vanilla");
-
-    if (instance->isHorizon())
-        return QStringLiteral("Horizon");
-
-    const auto profile = instance->getPackProfile();
-    if (!profile)
-        return QStringLiteral("Unknown");
-
-    const struct {
-        const char* uid;
-        const char* name;
-    } loaders[] = {
-        { "org.quiltmc.quilt-loader", "Quilt" },
-        { "net.fabricmc.fabric-loader", "Fabric" },
-        { "net.neoforged", "NeoForge" },
-        { "net.minecraftforge", "Forge" },
-    };
-
-    for (const auto& loader : loaders) {
-        const QString version = profile->getComponentVersion(loader.uid);
-        if (!version.isEmpty())
-            return QStringLiteral("%1 %2").arg(QString::fromLatin1(loader.name), version);
-    }
-    return QStringLiteral("Vanilla");
-}
-}  // namespace
-
 InstanceFilterModel::InstanceFilterModel(InstanceList* list, QObject* parent)
     : QSortFilterProxyModel(parent), m_list(list)
 {
@@ -52,12 +20,122 @@ InstanceFilterModel::InstanceFilterModel(InstanceList* list, QObject* parent)
     setSortRole(NameRole);
     sort(0);
 
-    const auto update = [this] { refreshCounters(); };
+    if (m_list) {
+        for (int i = 0; i < m_list->count(); ++i)
+            trackInstance(m_list->at(i));
+        connect(m_list, &QAbstractItemModel::rowsInserted, this, [this](const QModelIndex&, int first, int last) {
+            for (int row = first; row <= last; ++row)
+                trackInstance(m_list->at(row));
+        });
+        connect(m_list, &QAbstractItemModel::modelReset, this, [this] {
+            for (int row = 0; row < m_list->count(); ++row)
+                trackInstance(m_list->at(row));
+        });
+    }
+
+    const auto update = [this] {
+        clearMetadata();
+        refreshCounters();
+    };
     connect(this, &QAbstractItemModel::modelReset, this, update);
     connect(this, &QAbstractItemModel::rowsInserted, this, update);
     connect(this, &QAbstractItemModel::rowsRemoved, this, update);
     connect(this, &QAbstractItemModel::layoutChanged, this, update);
     connect(this, &QAbstractItemModel::dataChanged, this, update);
+}
+
+void InstanceFilterModel::trackInstance(MinecraftInstance* instance)
+{
+    if (!instance || m_trackedInstances.contains(instance))
+        return;
+    m_trackedInstances.insert(instance);
+
+    connect(instance, &QObject::destroyed, this, [this, instance] {
+        m_trackedInstances.remove(instance);
+        m_metadata.remove(instance);
+    });
+
+    auto* profile = instance->getPackProfile();
+    if (!profile)
+        return;
+    const auto invalidate = [this, instance] { invalidateInstance(instance); };
+    connect(profile, &QAbstractItemModel::dataChanged, this, invalidate);
+    connect(profile, &QAbstractItemModel::modelReset, this, invalidate);
+    connect(profile, &QAbstractItemModel::rowsInserted, this, invalidate);
+    connect(profile, &QAbstractItemModel::rowsRemoved, this, invalidate);
+}
+
+void InstanceFilterModel::invalidateInstance(MinecraftInstance* instance)
+{
+    m_metadata.remove(instance);
+    // A profile reload can happen while metadataFor() is asking for the
+    // status description.  Do not re-enter QML with dataChanged during a
+    // data() call (which would look like a binding loop).
+    if (m_computingMetadata)
+        return;
+    if (!m_list || !instance)
+        return;
+    const QModelIndex sourceIndex = m_list->getInstanceIndexById(instance->id());
+    if (!sourceIndex.isValid())
+        return;
+    const QModelIndex proxyIndex = mapFromSource(sourceIndex);
+    if (proxyIndex.isValid()) {
+        emit dataChanged(proxyIndex, proxyIndex, { MinecraftVersionRole, LoaderRole, DescriptionRole });
+    }
+}
+
+void InstanceFilterModel::clearMetadata()
+{
+    m_metadata.clear();
+}
+
+InstanceFilterModel::Metadata InstanceFilterModel::metadataFor(MinecraftInstance* instance) const
+{
+    const auto cached = m_metadata.constFind(instance);
+    if (cached != m_metadata.constEnd())
+        return cached.value();
+
+    struct ComputingGuard {
+        bool& flag;
+        explicit ComputingGuard(bool& f) : flag(f) { flag = true; }
+        ~ComputingGuard() { flag = false; }
+    } guard(m_computingMetadata);
+
+    Metadata meta;
+    // Building the description first makes sure the pack profile has been
+    // loaded from disk before its version and loader are read.
+    meta.description = instance->getStatusbarDescription();
+
+    const auto* profile = instance->getPackProfile();
+    QString version = profile ? profile->getComponentVersion("net.minecraft") : QString();
+    meta.minecraftVersion = version.isEmpty() ? QStringLiteral("unknown") : version;
+
+    if (instance->isHorizon()) {
+        meta.loader = QStringLiteral("Horizon");
+    } else if (!profile) {
+        meta.loader = QStringLiteral("Unknown");
+    } else {
+        meta.loader = QStringLiteral("Vanilla");
+        const struct {
+            const char* uid;
+            const char* name;
+        } loaders[] = {
+            { "org.quiltmc.quilt-loader", "Quilt" },
+            { "net.fabricmc.fabric-loader", "Fabric" },
+            { "net.neoforged", "NeoForge" },
+            { "net.minecraftforge", "Forge" },
+        };
+        for (const auto& loader : loaders) {
+            const QString loaderVersion = profile->getComponentVersion(loader.uid);
+            if (!loaderVersion.isEmpty()) {
+                meta.loader = QStringLiteral("%1 %2").arg(QString::fromLatin1(loader.name), loaderVersion);
+                break;
+            }
+        }
+    }
+
+    m_metadata.insert(instance, meta);
+    return meta;
 }
 
 QVariant InstanceFilterModel::data(const QModelIndex& index, int role) const
@@ -77,13 +155,10 @@ QVariant InstanceFilterModel::data(const QModelIndex& index, int role) const
             return instance->name();
         case GroupRole:
             return m_list->getInstanceGroup(instance->id());
-        case MinecraftVersionRole: {
-            const auto profile = instance->getPackProfile();
-            const QString version = profile ? profile->getComponentVersion("net.minecraft") : QString();
-            return version.isEmpty() ? QStringLiteral("unknown") : version;
-        }
+        case MinecraftVersionRole:
+            return metadataFor(instance).minecraftVersion;
         case LoaderRole:
-            return loaderName(instance);
+            return metadataFor(instance).loader;
         case IconKeyRole:
             return instance->iconKey();
         case RunningRole:
@@ -93,7 +168,7 @@ QVariant InstanceFilterModel::data(const QModelIndex& index, int role) const
         case BrokenRole:
             return instance->hasVersionBroken();
         case DescriptionRole:
-            return instance->getStatusbarDescription();
+            return metadataFor(instance).description;
         case LastPlayedRole:
             return instance->lastLaunch();
         case PlaytimeRole:
@@ -171,17 +246,17 @@ bool InstanceFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex& sou
     if (!instance)
         return false;
 
-    if (!m_groupFilter.isEmpty() && m_list->getInstanceGroup(instance->id()) != m_groupFilter)
+    const QString group = m_list->getInstanceGroup(instance->id());
+    if (!m_groupFilter.isEmpty() && group != m_groupFilter)
         return false;
 
     if (m_searchQuery.isEmpty())
         return true;
 
+    const Metadata meta = metadataFor(instance);
     const QString haystack =
-        QStringLiteral("%1 %2 %3 %4 %5")
-            .arg(instance->name(), instance->id(), loaderName(instance),
-                 m_list->getInstanceGroup(instance->id()),
-                 instance->getPackProfile() ? instance->getPackProfile()->getComponentVersion("net.minecraft") : QString());
+        QStringLiteral("%1 %2 %3 %4 %5").arg(instance->name(), instance->id(),
+                                            meta.loader, group, meta.minecraftVersion);
 
     const QStringList words = m_searchQuery.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     for (const QString& word : words) {

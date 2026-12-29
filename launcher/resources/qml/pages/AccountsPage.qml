@@ -331,18 +331,18 @@ Item {
         id: addAccountMenu
         items: [
             {
-                text: qsTr("Microsoft account"),
+                text: qsTr("Microsoft"),
                 icon: "account_circle",
                 enabled: accountController.canSignInMicrosoft
             },
             {
-                text: qsTr("Ely.by account"),
+                text: qsTr("Ely.by"),
                 icon: "public",
                 enabled: accountController.canSignInEly
             },
             { separator: true },
             {
-                text: qsTr("Offline account"),
+                text: qsTr("Offline"),
                 icon: "person_add"
             }
         ]
@@ -462,7 +462,7 @@ Item {
             id: username
             Layout.fillWidth: true
             label: qsTr("Username")
-            placeholderText: "Steve"
+            placeholderText: qsTr("Steve")
             containerColor: Md3.surfaceContainerHigh
             error: username.text.length > 0 && !offlineDialog.validUsername
             helperText: qsTr("3–16 characters: letters, numbers and underscores.")

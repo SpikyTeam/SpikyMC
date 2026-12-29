@@ -152,23 +152,36 @@ bool BlockedModsDialog::busy() const
 
 void BlockedModsDialog::confirm()
 {
+    if (busy())
+        return;
     accept();
 }
 
 void BlockedModsDialog::cancel()
 {
+    if (busy())
+        return;
     reject();
+}
+
+void BlockedModsDialog::reject()
+{
+    if (busy())
+        return;
+    QDialog::reject();
 }
 
 void BlockedModsDialog::openUrl(const QString& url)
 {
-    if (url.isEmpty())
+    if (busy() || url.isEmpty())
         return;
     QDesktopServices::openUrl(QUrl(url));
 }
 
 void BlockedModsDialog::openAll(bool missingOnly)
 {
+    if (busy())
+        return;
     for (const auto& mod : m_mods) {
         if (!missingOnly || !mod.matched)
             openUrl(mod.websiteUrl);
@@ -177,6 +190,8 @@ void BlockedModsDialog::openAll(bool missingOnly)
 
 void BlockedModsDialog::addDownloadFolder()
 {
+    if (busy())
+        return;
     const QString dir =
         QFileDialog::getExistingDirectory(this, tr("Select directory where you downloaded the mods"),
                                           QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
@@ -192,6 +207,8 @@ void BlockedModsDialog::addDownloadFolder()
 
 void BlockedModsDialog::addDroppedUrls(const QVariantList& urls)
 {
+    if (busy())
+        return;
     for (const auto& value : urls) {
         QUrl url = value.toUrl();
         if (!url.isValid())
@@ -222,7 +239,7 @@ void BlockedModsDialog::update()
     emit watchedFoldersChanged();
     emit busyChanged();
 
-    if (allMatched())
+    if (!busy() && allMatched())
         accept();
 }
 
@@ -453,7 +470,7 @@ void BlockedModsDialog::hashTaskFinished()
         qDebug() << "[Blocked Mods Dialog] task finished with a rehash pending, rerunning";
         runHashTask();
     } else {
-        emit busyChanged();
+        update();
     }
 }
 

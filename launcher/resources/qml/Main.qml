@@ -93,6 +93,8 @@ Rectangle {
                                       || (newInstanceLoader.item !== null && newInstanceLoader.item.opened)
                                       || (homeLoader.item !== null && homeLoader.item.dialogOpen)
                                       || (accountsLoader.item !== null && accountsLoader.item.dialogOpen)
+                                      || (logsLoader.item !== null && logsLoader.item.dialogOpen !== undefined
+                                          && logsLoader.item.dialogOpen)
                                       || (settingsLoader.item !== null && settingsLoader.item.dialogOpen)
 
     // Pages are created on first visit and kept alive afterwards.  Dialogs are
@@ -414,6 +416,7 @@ Rectangle {
     Md3Snackbar {
         id: globalToast
         objectName: "globalToast"
+        bottomOffset: root.compact ? 80 : 0
     }
 
     Connections {

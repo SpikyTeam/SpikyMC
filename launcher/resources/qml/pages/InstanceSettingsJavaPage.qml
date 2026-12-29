@@ -78,6 +78,7 @@ Flickable {
                 Md3TextField {
                     Layout.fillWidth: true
                     label: qsTr("Java executable")
+                    containerColor: Md3.surfaceContainerLow
                     placeholderText: qsTr("Detected automatically")
                     text: page.s.JavaPath
                     showClearButton: true
@@ -264,6 +265,7 @@ Flickable {
                         id: permGenField
                         Layout.preferredWidth: 180
                         label: qsTr("PermGen")
+                        containerColor: Md3.surfaceContainerLow
                         helperText: qsTr("Only for old Java versions")
                         text: page.s.PermGen
                         inputMethodHints: Qt.ImhDigitsOnly

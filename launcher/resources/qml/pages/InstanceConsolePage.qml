@@ -36,6 +36,7 @@ Item {
                 Layout.preferredWidth: 300
                 Layout.minimumWidth: 160
                 label: qsTr("Filter log")
+                containerColor: Md3.surface
                 leadingIcon: "search"
                 showClearButton: true
                 onEdited: instanceWindow.setLogFilter(text)

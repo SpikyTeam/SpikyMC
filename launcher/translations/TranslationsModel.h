@@ -48,6 +48,7 @@ class TranslationsModel : public QAbstractListModel {
 
     QList<Language>::Iterator findLanguage(const QString& key) const;
     std::optional<Language> findLanguageAsOptional(const QString& key) const;
+    bool applyLanguage(QString key) const;
     void reloadLocalFiles();
     void downloadTranslation(const QString& key);
     void downloadNext();

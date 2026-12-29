@@ -81,6 +81,9 @@ class BlockedModsDialog : public QDialog {
     void watchedFoldersChanged();
     void busyChanged();
 
+   public slots:
+    void reject() override;
+
    private slots:
     void update();
     void directoryChanged(const QString& path);

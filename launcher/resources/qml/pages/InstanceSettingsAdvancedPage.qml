@@ -179,6 +179,7 @@ Flickable {
                         id: glfwPathField
                         Layout.fillWidth: true
                         label: qsTr("Custom GLFW library")
+                        containerColor: Md3.surfaceContainerLow
                         placeholderText: instanceSettings.detectedGlfwPath.length > 0
                                          ? instanceSettings.detectedGlfwPath
                                          : qsTr("Detected automatically")
@@ -223,6 +224,7 @@ Flickable {
                         id: openAlPathField
                         Layout.fillWidth: true
                         label: qsTr("Custom OpenAL library")
+                        containerColor: Md3.surfaceContainerLow
                         placeholderText: instanceSettings.detectedOpenALPath.length > 0
                                          ? instanceSettings.detectedOpenALPath
                                          : qsTr("Detected automatically")
@@ -267,6 +269,7 @@ Flickable {
                         id: sdlPathField
                         Layout.fillWidth: true
                         label: qsTr("Custom SDL library")
+                        containerColor: Md3.surfaceContainerLow
                         placeholderText: instanceSettings.detectedSdlPath.length > 0
                                          ? instanceSettings.detectedSdlPath
                                          : qsTr("Detected automatically")

@@ -72,16 +72,12 @@ Popup {
         searchField.forceInputFocus();
     }
 
-    Shortcut {
-        sequence: "Esc"
-        enabled: root.opened
-        onActivated: root.close()
-    }
+    property string pendingDeleteKey: ""
 
     Shortcut {
-        sequence: "Return"
-        enabled: root.opened && !searchField.inputActiveFocus
-        onActivated: root.acceptSelection()
+        sequence: "Esc"
+        enabled: root.opened && !deleteDialog.opened
+        onActivated: root.close()
     }
 
     contentItem: Rectangle {
@@ -364,10 +360,8 @@ Popup {
                     accessibleName: tooltip
                     enabled: root.selectedIconKey.length > 0 && !root.selectedIsBuiltin
                     onClicked: {
-                        const key = root.selectedIconKey;
-                        if (root.iconModel)
-                            root.iconModel.removeIcon(key);
-                        root.selectedIconKey = "";
+                        root.pendingDeleteKey = root.selectedIconKey;
+                        deleteDialog.open();
                     }
                 }
 
@@ -386,6 +380,22 @@ Popup {
                     onClicked: root.acceptSelection()
                 }
             }
+        }
+
+        Md3Dialog {
+            id: deleteDialog
+            title: qsTr("Remove icon?")
+            description: qsTr("This custom icon will be permanently deleted from disk.")
+            confirmText: qsTr("Remove")
+            destructive: true
+            onConfirmed: {
+                if (root.iconModel && root.pendingDeleteKey.length > 0)
+                    root.iconModel.removeIcon(root.pendingDeleteKey);
+                if (root.selectedIconKey === root.pendingDeleteKey)
+                    root.selectedIconKey = "";
+                root.pendingDeleteKey = "";
+            }
+            onClosed: root.pendingDeleteKey = ""
         }
     }
 }

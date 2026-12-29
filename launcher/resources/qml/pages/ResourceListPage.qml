@@ -19,6 +19,7 @@ Item {
     property var model: null
 
     readonly property int itemCount: model ? model.count : 0
+    readonly property bool dialogOpen: resourceMenu.opened || deleteDialog.opened
     property bool selecting: false
     property var selectedFiles: []
 
@@ -140,6 +141,7 @@ Item {
                 Layout.preferredWidth: 320
                 Layout.minimumWidth: 160
                 label: qsTr("Search %1").arg(page.pageTitle.toLowerCase())
+                containerColor: Md3.surface
                 leadingIcon: "search"
                 showClearButton: true
                 onEdited: {

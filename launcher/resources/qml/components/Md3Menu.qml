@@ -187,6 +187,18 @@ Popup {
 
                 Layout.fillWidth: true
                 Layout.preferredHeight: modelData.separator ? 9 : 44
+                enabled: row.modelData.separator !== true && row.modelData.enabled !== false
+
+                Accessible.role: Accessible.MenuItem
+                Accessible.name: row.modelData.separator === true ? "" : (row.modelData.text || "")
+                Accessible.selected: row.index === root.highlightedIndex
+                Accessible.focusable: row.modelData.separator !== true && row.modelData.enabled !== false
+                Accessible.onPressAction: {
+                    if (row.modelData.separator !== true && row.modelData.enabled !== false) {
+                        root.close();
+                        root.triggered(row.index);
+                    }
+                }
 
                 Rectangle {
                     visible: row.modelData.separator === true

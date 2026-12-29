@@ -31,6 +31,7 @@ Item {
     property string emptyText: qsTr("No matches")
     property string searchText: ""
     property int highlightedIndex: -1
+    property color containerColor: Md3.surface
 
     signal activated(int index)
 
@@ -181,7 +182,7 @@ Item {
         y: -8
         width: labelText.implicitWidth + 8
         height: labelText.implicitHeight
-        color: Md3.surface
+        color: root.containerColor
 
         Text {
             id: labelText
@@ -236,8 +237,18 @@ Item {
     Keys.onSpacePressed: root.openPopup()
     Keys.onReturnPressed: root.openPopup()
     Keys.onEnterPressed: root.openPopup()
-    Keys.onDownPressed: root.selectIndex(Math.min(root.currentIndex + 1, root.modelCount - 1))
-    Keys.onUpPressed: root.selectIndex(Math.max(root.currentIndex - 1, 0))
+    Keys.onDownPressed: {
+        if (popup.opened)
+            root.moveHighlight(1);
+        else
+            root.openPopup();
+    }
+    Keys.onUpPressed: {
+        if (popup.opened)
+            root.moveHighlight(-1);
+        else
+            root.openPopup();
+    }
 
     onXChanged: if (popup.opened) popup.updatePosition()
     onYChanged: if (popup.opened) popup.updatePosition()
@@ -395,6 +406,15 @@ Item {
 
                     width: popup.availableWidth
                     height: 44
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: entry.label
+                    Accessible.selected: entry.sourceIndex === root.currentIndex
+                    Accessible.focusable: true
+                    Accessible.onPressAction: {
+                        popup.close();
+                        root.selectIndex(entry.sourceIndex);
+                        root.forceActiveFocus();
+                    }
 
                     Rectangle {
                         anchors.fill: parent

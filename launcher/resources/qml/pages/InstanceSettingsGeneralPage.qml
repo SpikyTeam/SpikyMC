@@ -182,6 +182,7 @@ Flickable {
                         id: widthField
                         Layout.preferredWidth: 180
                         label: qsTr("Window width")
+                        containerColor: Md3.surfaceContainerLow
                         text: page.s.MinecraftWinWidth
                         inputMethodHints: Qt.ImhDigitsOnly
                         onEditingFinished: page.commitNumber(widthField, "MinecraftWinWidth", 854, 1)
@@ -191,6 +192,7 @@ Flickable {
                         id: heightField
                         Layout.preferredWidth: 180
                         label: qsTr("Window height")
+                        containerColor: Md3.surfaceContainerLow
                         text: page.s.MinecraftWinHeight
                         inputMethodHints: Qt.ImhDigitsOnly
                         onEditingFinished: page.commitNumber(heightField, "MinecraftWinHeight", 480, 1)
@@ -411,6 +413,7 @@ Flickable {
                     visible: page.s.JoinMode !== "world" || !page.canWorldJoin
                     Layout.fillWidth: true
                     label: qsTr("Server address")
+                    containerColor: Md3.surfaceContainerLow
                     placeholderText: "play.example.com"
                     text: page.s.JoinServerOnLaunchAddress
                     onEdited: instanceSettings.setValue("JoinServerOnLaunchAddress", text)
@@ -548,6 +551,7 @@ Flickable {
                     id: dataPacksField
                     Layout.fillWidth: true
                     label: qsTr("Folder path")
+                    containerColor: Md3.surfaceContainerLow
                     placeholderText: "datapacks"
                     text: page.s.GlobalDataPacksPath
                     showClearButton: true

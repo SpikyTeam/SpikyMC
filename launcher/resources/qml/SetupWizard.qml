@@ -1015,7 +1015,7 @@ Rectangle {
             id: offlineName
             Layout.fillWidth: true
             label: qsTr("Username")
-            placeholderText: "Steve"
+            placeholderText: qsTr("Steve")
             containerColor: Md3.surfaceContainerHigh
             helperText: qsTr("3–16 characters: letters, numbers and underscores.")
             maximumLength: 16

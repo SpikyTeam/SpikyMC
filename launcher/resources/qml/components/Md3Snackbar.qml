@@ -13,12 +13,13 @@ Popup {
     property string text: ""
     property string actionText: ""
     property int duration: 5000
+    property real bottomOffset: 0
     signal actionClicked()
 
     parent: Overlay.overlay
     width: Math.min(parent ? Math.max(0, parent.width - 32) : 480, 560)
     x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: parent ? Math.max(8, parent.height - height - 24) : 0
+    y: parent ? Math.max(8, parent.height - height - 24 - bottomOffset) : 0
     padding: 0
     modal: false
     dim: false
@@ -38,10 +39,21 @@ Popup {
         onTriggered: root.close()
     }
 
+    onClosed: hideTimer.stop()
+
     background: null
 
     contentItem: Rectangle {
         implicitHeight: 52
+        HoverHandler {
+            id: actionHover
+            onHoveredChanged: {
+                if (hovered)
+                    hideTimer.stop();
+                else if (root.opened)
+                    hideTimer.restart();
+            }
+        }
         radius: Md3.shapeExtraSmall
         color: Md3.inverseSurface
 
@@ -63,10 +75,17 @@ Popup {
             }
 
             Md3Button {
+                id: actionButton
                 visible: root.actionText.length > 0
                 text: root.actionText
                 variant: "text"
                 foregroundOverride: Md3.inversePrimary
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        hideTimer.stop();
+                    else if (root.opened && !actionHover.hovered)
+                        hideTimer.restart();
+                }
                 onClicked: {
                     root.close();
                     root.actionClicked();

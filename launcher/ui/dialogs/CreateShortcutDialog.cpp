@@ -98,12 +98,43 @@ CreateShortcutDialog::~CreateShortcutDialog()
     delete findChild<QQuickWidget*>(Qt::FindDirectChildrenOnly);
 }
 
+void CreateShortcutDialog::setError(const QString& error)
+{
+    if (m_errorText == error)
+        return;
+    m_errorText = error;
+    emit errorTextChanged();
+}
+
+void CreateShortcutDialog::clearError()
+{
+    setError(QString());
+}
+
 void CreateShortcutDialog::createShortcut(const QString& name, const QString& icon, int destination, int account,
                                           int world, const QString& server)
 {
-    if (!m_instance || destination < 0 || destination >= m_destinations.size() || account < 0 || account >= m_accounts.size()
-        || world < -1 || world >= m_worlds.size() || name.trimmed().isEmpty() || FS::RemoveInvalidFilenameChars(name).isEmpty())
+    setError(QString());
+    if (!m_instance) {
+        setError(tr("The instance is no longer available."));
         return;
+    }
+    if (destination < 0 || destination >= m_destinations.size()) {
+        setError(tr("Choose where to save the shortcut."));
+        return;
+    }
+    if (account < 0 || account >= m_accounts.size()) {
+        setError(tr("Choose a valid account."));
+        return;
+    }
+    if (world < -1 || world >= m_worlds.size()) {
+        setError(tr("Choose a valid world."));
+        return;
+    }
+    if (name.trimmed().isEmpty() || FS::RemoveInvalidFilenameChars(name).trimmed().isEmpty()) {
+        setError(tr("Enter a shortcut name."));
+        return;
+    }
     QString targetString = tr("instance");
     QStringList extraArgs;
     if (world >= 0) {
@@ -117,9 +148,14 @@ void CreateShortcutDialog::createShortcut(const QString& name, const QString& ic
         extraArgs.append({ "--profile", m_accounts.at(account).toMap().value("name").toString() });
     const auto target = static_cast<ShortcutTarget>(m_destinations.at(destination).toMap().value("target").toInt());
     ShortcutUtils::Shortcut args{ m_instance.data(), name, targetString, this, extraArgs, icon, target };
+    bool cancelled = false;
     const bool created = target == ShortcutTarget::Desktop ? ShortcutUtils::createInstanceShortcutOnDesktop(args)
                          : target == ShortcutTarget::Applications ? ShortcutUtils::createInstanceShortcutInApplications(args)
-                                                                 : ShortcutUtils::createInstanceShortcutInOther(args);
-    if (created)
+                                                                 : ShortcutUtils::createInstanceShortcutInOther(args, &cancelled);
+    if (created) {
         accept();
+        return;
+    }
+    if (!cancelled)
+        setError(tr("Could not create the shortcut. Check that the destination is writable."));
 }

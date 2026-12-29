@@ -10,9 +10,13 @@ Rectangle {
     property string selection: ""
 
     function selectDefault() {
-        selection = loaderVersions.recommendedVersion() || loaderVersions.firstVersion();
+        if (selection.length > 0 && !loaderVersions.containsVersion(selection))
+            selection = loaderVersions.recommendedVersion() || loaderVersions.firstVersion() || "";
+        else if (selection.length === 0)
+            selection = loaderVersions.recommendedVersion() || loaderVersions.firstVersion() || "";
         for (let i = 0; i < loaderVersions.count; ++i) {
             if (loaderVersions.versionAt(i) === selection) {
+                list.currentIndex = i;
                 list.positionViewAtIndex(i, ListView.Contain);
                 break;
             }
@@ -50,7 +54,19 @@ Rectangle {
             clip: true
             spacing: 6
             model: loaderVersions
+            activeFocusOnTab: true
+            currentIndex: -1
             ScrollBar.vertical: ScrollBar {}
+            Keys.onReturnPressed: (event) => {
+                if (root.selection.length > 0)
+                    loaderVersions.selected(root.selection);
+                event.accepted = true;
+            }
+            Keys.onEnterPressed: (event) => {
+                if (root.selection.length > 0)
+                    loaderVersions.selected(root.selection);
+                event.accepted = true;
+            }
             Text {
                 anchors.centerIn: parent
                 visible: loaderVersions.empty
@@ -61,11 +77,15 @@ Rectangle {
             delegate: Md3Button {
                 required property string version
                 required property bool recommended
+                required property int index
                 width: list.width - 12
                 text: recommended ? qsTr("%1 · Recommended").arg(version) : version
                 icon: root.selection === version ? "check" : recommended ? "star" : ""
                 variant: root.selection === version ? "tonal" : "outlined"
-                onClicked: root.selection = version
+                onClicked: {
+                    list.currentIndex = index;
+                    root.selection = version;
+                }
             }
         }
         RowLayout {

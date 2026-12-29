@@ -214,8 +214,10 @@ bool createInstanceShortcutInApplications(const Shortcut& shortcut)
     return true;
 }
 
-bool createInstanceShortcutInOther(const Shortcut& shortcut)
+bool createInstanceShortcutInOther(const Shortcut& shortcut, bool* cancelled)
 {
+    if (cancelled)
+        *cancelled = false;
     if (!shortcut.instance)
         return false;
 
@@ -235,8 +237,11 @@ bool createInstanceShortcutInOther(const Shortcut& shortcut)
 
     shortcutFilePath = fileDialog.getSaveFileName(shortcut.parent, QObject::tr("Create Shortcut"), shortcutFilePath,
                                                   QObject::tr("Desktop Entries") + " (*" + extension + ")");
-    if (shortcutFilePath.isEmpty())
+    if (shortcutFilePath.isEmpty()) {
+        if (cancelled)
+            *cancelled = true;
         return false;  // file dialog canceled by user
+    }
 
     if (shortcutFilePath.endsWith(extension))
         shortcutFilePath = shortcutFilePath.mid(0, shortcutFilePath.length() - extension.length());

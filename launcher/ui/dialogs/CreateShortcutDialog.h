@@ -29,14 +29,21 @@ class CreateShortcutDialog : public QDialog {
     Q_PROPERTY(QVariantList destinations MEMBER m_destinations CONSTANT)
     Q_PROPERTY(QVariantList worlds MEMBER m_worlds CONSTANT)
     Q_PROPERTY(QVariantList accounts MEMBER m_accounts CONSTANT)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
 
    public:
     explicit CreateShortcutDialog(MinecraftInstance* instance, QWidget* parent = nullptr);
     ~CreateShortcutDialog() override;
+    QString errorText() const { return m_errorText; }
     Q_INVOKABLE void createShortcut(const QString& name, const QString& icon, int destination, int account,
                                     int world, const QString& server);
+    Q_INVOKABLE void clearError();
+
+   signals:
+    void errorTextChanged();
 
    private:
+    void setError(const QString& error);
     QPointer<MinecraftInstance> m_instance;
     QString m_name;
     QString m_icon;
@@ -44,4 +51,5 @@ class CreateShortcutDialog : public QDialog {
     QVariantList m_destinations;
     QVariantList m_worlds;
     QVariantList m_accounts;
+    QString m_errorText;
 };

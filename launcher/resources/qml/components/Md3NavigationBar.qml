@@ -37,6 +37,7 @@ Item {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                clip: true
                 activeFocusOnTab: true
 
                 Accessible.role: Accessible.PageTab
@@ -85,11 +86,14 @@ Item {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, Math.max(0, entry.width - 8))
                         text: entry.modelData.label
                         color: root.currentIndex === entry.index ? Md3.onSurface : Md3.onSurfaceVariant
                         font.family: Md3.fontFamily
                         font.pixelSize: Md3.labelMedium
                         font.weight: root.currentIndex === entry.index ? Font.DemiBold : Font.Medium
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
                     }
                 }
 

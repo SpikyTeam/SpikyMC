@@ -331,7 +331,10 @@ Item {
     Keys.onMenuPressed: root.menuClicked()
 
     Accessible.role: Accessible.ListItem
-    Accessible.name: root.name + (root.running ? ", " + qsTr("running") : "") + (root.broken ? ", " + qsTr("broken") : "")
+    Accessible.name: root.running && root.broken ? qsTr("%1, running, broken").arg(root.name)
+                    : root.running ? qsTr("%1, running").arg(root.name)
+                    : root.broken ? qsTr("%1, broken").arg(root.name)
+                    : root.name
     Accessible.focusable: true
     Accessible.onPressAction: root.activated()
 }

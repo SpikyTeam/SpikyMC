@@ -11,9 +11,28 @@ Item {
     id: page
     objectName: "logsPage"
 
+    readonly property bool dialogOpen: false
     property bool compact: width < 900
     property bool follow: true
+    property bool _autoScroll: false
     property string logText: ""
+
+    function isAtEnd() {
+        return logFlick.contentHeight <= logFlick.height + 1
+               || logFlick.contentY + logFlick.height >= logFlick.contentHeight - 4;
+    }
+
+    function scrollToEnd() {
+        if (!page.follow)
+            return;
+        Qt.callLater(function() {
+            if (!page.follow)
+                return;
+            page._autoScroll = true;
+            logFlick.contentY = Math.max(0, logFlick.contentHeight - logFlick.height);
+            page._autoScroll = false;
+        });
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -103,6 +122,11 @@ Item {
                 contentWidth: Math.max(width, logArea.contentWidth)
                 contentHeight: Math.max(height, logArea.contentHeight)
                 boundsBehavior: Flickable.StopAtBounds
+                onContentYChanged: {
+                    if (page._autoScroll)
+                        return;
+                    page.follow = page.isAtEnd();
+                }
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -165,8 +189,14 @@ Item {
         if (visible)
             reload();
     }
+    onLogTextChanged: {
+        if (page.follow)
+            scrollToEnd();
+    }
 
     function reload() {
         page.logText = launcher.launcherLogTail(600);
+        if (page.follow)
+            scrollToEnd();
     }
 }

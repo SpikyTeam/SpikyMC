@@ -212,6 +212,7 @@ Item {
                     Layout.preferredHeight: 148
                     label: qsTr("Notes")
                     placeholderText: qsTr("Write anything you want to remember about this instance…")
+                    containerColor: Md3.surfaceContainerLow
                     text: instanceWindow.notes
                     maximumLength: 100000
 

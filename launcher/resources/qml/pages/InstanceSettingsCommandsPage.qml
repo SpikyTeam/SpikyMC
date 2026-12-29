@@ -55,6 +55,7 @@ Flickable {
                 Md3TextField {
                     Layout.fillWidth: true
                     label: qsTr("Pre-launch command")
+                    containerColor: Md3.surfaceContainerLow
                     helperText: qsTr("Runs before the game starts")
                     text: page.s.PreLaunchCommand
                     showClearButton: true
@@ -64,6 +65,7 @@ Flickable {
                 Md3TextField {
                     Layout.fillWidth: true
                     label: qsTr("Pre-load command")
+                    containerColor: Md3.surfaceContainerLow
                     helperText: qsTr("Runs while the instance is being prepared")
                     text: page.s.PreLoadCommand
                     showClearButton: true
@@ -73,6 +75,7 @@ Flickable {
                 Md3TextField {
                     Layout.fillWidth: true
                     label: qsTr("Wrapper command")
+                    containerColor: Md3.surfaceContainerLow
                     helperText: qsTr("Wraps the Java executable, for example gamemoderun")
                     text: page.s.WrapperCommand
                     showClearButton: true
@@ -82,6 +85,7 @@ Flickable {
                 Md3TextField {
                     Layout.fillWidth: true
                     label: qsTr("Post-exit command")
+                    containerColor: Md3.surfaceContainerLow
                     helperText: qsTr("Runs after the game has stopped")
                     text: page.s.PostExitCommand
                     showClearButton: true

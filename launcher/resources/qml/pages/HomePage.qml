@@ -861,6 +861,7 @@ Item {
 
     Md3Snackbar {
         id: toast
+        bottomOffset: page.compact ? 80 : 0
         onActionClicked: launcher.undoDelete()
     }
 

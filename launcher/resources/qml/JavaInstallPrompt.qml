@@ -16,11 +16,6 @@ Rectangle {
     property string searchText: ""
     readonly property bool selectionVisible: filteredVersions.some(item => item.index === javaInstall.versionIndex)
 
-    onFilteredVersionsChanged: {
-        if (filteredVersions.length && !filteredVersions.some(item => item.index === javaInstall.versionIndex))
-            javaInstall.selectVersion(filteredVersions[0].index);
-    }
-
     readonly property var filteredVersions: {
         const items = javaInstall.versions;
         const needle = root.searchText.trim().toLowerCase();
@@ -39,6 +34,7 @@ Rectangle {
 
     Shortcut {
         sequences: ["Esc"]
+        enabled: !javaInstall.busy
         onActivated: javaInstall.cancel()
     }
 
@@ -138,7 +134,7 @@ Rectangle {
                 text: qsTr("Recommended only")
                 icon: "star"
                 selected: javaInstall.recommendedOnly
-                enabled: !javaInstall.busy
+                enabled: !javaInstall.busy && !javaInstall.loadingList
                 onClicked: javaInstall.setRecommendedOnly(!javaInstall.recommendedOnly)
             }
         }
@@ -442,15 +438,11 @@ Rectangle {
                             Keys.onReturnPressed: (event) => {
                                 if (currentIndex >= 0 && currentIndex < count)
                                     javaInstall.selectVersion(root.filteredVersions[currentIndex].index);
-                                if (javaInstall.canDownload)
-                                    javaInstall.startDownload();
                                 event.accepted = true;
                             }
                             Keys.onEnterPressed: (event) => {
                                 if (currentIndex >= 0 && currentIndex < count)
                                     javaInstall.selectVersion(root.filteredVersions[currentIndex].index);
-                                if (javaInstall.canDownload)
-                                    javaInstall.startDownload();
                                 event.accepted = true;
                             }
 
@@ -572,9 +564,9 @@ Rectangle {
                                         javaInstall.selectVersion(versionRow.modelData.index);
                                     }
                                     onDoubleClicked: {
+                                        versionList.forceActiveFocus();
+                                        versionList.currentIndex = versionRow.index;
                                         javaInstall.selectVersion(versionRow.modelData.index);
-                                        if (javaInstall.canDownload)
-                                            javaInstall.startDownload();
                                     }
                                 }
                             }

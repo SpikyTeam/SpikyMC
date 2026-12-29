@@ -16,6 +16,7 @@ Item {
     property bool compact: width < 960
     property bool suspended: false
     property int categoryIndex: 0
+    readonly property bool dialogOpen: discardDialog.opened
 
     readonly property var categories: [
         { id: "general", label: qsTr("General"), icon: "tune", source: "InstanceSettingsGeneralPage.qml" },
@@ -333,12 +334,12 @@ Item {
 
     Shortcut {
         sequence: "Esc"
-        enabled: root.visible && !root.suspended && !discardDialog.opened
+        enabled: root.visible && !root.suspended && !root.dialogOpen
         onActivated: root.requestClose()
     }
     Shortcut {
         sequence: "Ctrl+S"
-        enabled: root.visible && !root.suspended && !discardDialog.opened
+        enabled: root.visible && !root.suspended && !root.dialogOpen
         onActivated: root.save()
     }
 

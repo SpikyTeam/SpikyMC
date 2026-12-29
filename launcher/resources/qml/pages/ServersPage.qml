@@ -12,6 +12,7 @@ Item {
     id: page
 
     readonly property var serverModel: instanceWindow.servers
+    readonly property bool dialogOpen: addDialog.opened || removeDialog.opened || serverMenu.opened
 
     ColumnLayout {
         anchors.fill: parent
@@ -251,6 +252,11 @@ Item {
         description: qsTr("The address is what you would normally type on the Minecraft multiplayer screen.")
         confirmText: qsTr("Add")
         confirmEnabled: addressField.text.trim().length > 0
+        onOpened: addressField.forceInputFocus()
+        onClosed: {
+            addressField.text = "";
+            nameField.text = "";
+        }
         onConfirmed: {
             page.serverModel.add(nameField.text, addressField.text);
             addressField.text = "";
@@ -265,14 +271,23 @@ Item {
                 id: nameField
                 Layout.fillWidth: true
                 label: qsTr("Name")
+                containerColor: Md3.surfaceContainerHigh
                 placeholderText: qsTr("My favourite server")
+                onAccepted: {
+                    if (addDialog.confirmEnabled)
+                        addDialog.confirm();
+                    else
+                        addressField.forceInputFocus();
+                }
             }
 
             Md3TextField {
                 id: addressField
                 Layout.fillWidth: true
                 label: qsTr("Address")
+                containerColor: Md3.surfaceContainerHigh
                 placeholderText: qsTr("play.example.com")
+                onAccepted: if (addDialog.confirmEnabled) addDialog.confirm()
             }
         }
     }

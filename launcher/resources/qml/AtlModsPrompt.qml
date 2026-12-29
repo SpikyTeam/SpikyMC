@@ -50,8 +50,6 @@ Rectangle {
             font.family: Md3.fontFamily
             font.pixelSize: Md3.bodySmall
             wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
         }
         RowLayout {
             Layout.fillWidth: true
@@ -68,79 +66,108 @@ Rectangle {
                 onClicked: atlMods.clearAll()
             }
         }
-        ListView {
-            id: mods
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            enabled: !atlMods.loading
-            model: atlMods
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            delegate: Item {
-                id: row
-                required property int index
-                required property string modName
-                required property string description
-                required property bool chosen
-                required property bool recommended
-                required property bool hiddenMod
-                required property string accent
-                width: mods.width - 12
-                height: hiddenMod ? 0 : content.implicitHeight + 32
-                visible: !hiddenMod
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.bottomMargin: 8
-                    color: row.chosen ? Md3.secondaryContainer : Md3.surfaceContainerLow
-                    radius: Md3.shapeMedium
-                    RowLayout {
-                        id: content
+
+            ListView {
+                id: mods
+                anchors.fill: parent
+                clip: true
+                enabled: !atlMods.loading
+                model: atlMods
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Item {
+                    id: row
+                    required property int index
+                    required property string modName
+                    required property string description
+                    required property bool chosen
+                    required property bool recommended
+                    required property bool hiddenMod
+                    required property string accent
+                    width: mods.width - 12
+                    height: hiddenMod ? 0 : content.implicitHeight + 32
+                    visible: !hiddenMod
+                    Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 12
-                        Rectangle {
-                            visible: row.accent.length > 0
-                            color: row.accent || "transparent"
-                            implicitWidth: 4
-                            radius: 2
-                            Layout.fillHeight: true
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Text {
-                                Layout.fillWidth: true
-                                text: row.modName
-                                textFormat: Text.PlainText
-                                wrapMode: Text.Wrap
-                                color: row.chosen ? Md3.onSecondaryContainer : Md3.onSurface
-                                font.family: Md3.fontFamily
-                                font.pixelSize: Md3.titleSmall
-                                font.weight: Font.DemiBold
+                        anchors.bottomMargin: 8
+                        color: row.chosen ? Md3.secondaryContainer : Md3.surfaceContainerLow
+                        radius: Md3.shapeMedium
+                        RowLayout {
+                            id: content
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 12
+                            Rectangle {
+                                visible: row.accent.length > 0
+                                color: row.accent || "transparent"
+                                implicitWidth: 4
+                                radius: 2
+                                Layout.fillHeight: true
                             }
-                            Text {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                visible: text.length > 0
-                                text: row.description
-                                textFormat: Text.PlainText
-                                color: Md3.onSurfaceVariant
-                                font.family: Md3.fontFamily
-                                font.pixelSize: Md3.bodySmall
-                                wrapMode: Text.Wrap
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: row.modName
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: row.chosen ? Md3.onSecondaryContainer : Md3.onSurface
+                                    font.family: Md3.fontFamily
+                                    font.pixelSize: Md3.titleSmall
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: text.length > 0
+                                    text: row.description
+                                    textFormat: Text.PlainText
+                                    color: Md3.onSurfaceVariant
+                                    font.family: Md3.fontFamily
+                                    font.pixelSize: Md3.bodySmall
+                                    wrapMode: Text.Wrap
+                                }
                             }
-                        }
-                        Md3Icon {
-                            visible: row.recommended
-                            name: "star"
-                            size: 20
-                            color: Md3.primary
-                        }
-                        Md3Switch {
-                            checked: row.chosen
-                            accessibleName: row.recommended ? qsTr("%1 (recommended)").arg(row.modName) : row.modName
-                            onToggled: atlMods.toggle(row.index)
+                            Md3Icon {
+                                visible: row.recommended
+                                name: "star"
+                                size: 20
+                                color: Md3.primary
+                            }
+                            Md3Switch {
+                                checked: row.chosen
+                                enabled: !atlMods.loading
+                                accessibleName: row.recommended ? qsTr("%1 (recommended)").arg(row.modName) : row.modName
+                                onToggled: atlMods.toggle(row.index)
+                            }
                         }
                     }
+                }
+            }
+
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: parent.width - 32
+                visible: mods.count === 0 && !atlMods.loading
+                spacing: 8
+
+                Md3Icon {
+                    Layout.alignment: Qt.AlignHCenter
+                    name: "extension_off"
+                    size: 36
+                    color: Md3.onSurfaceVariant
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: qsTr("No optional mods are available for this pack version.")
+                    color: Md3.onSurfaceVariant
+                    font.family: Md3.fontFamily
+                    font.pixelSize: Md3.bodyMedium
+                    wrapMode: Text.Wrap
                 }
             }
         }

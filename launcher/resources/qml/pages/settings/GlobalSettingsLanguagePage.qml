@@ -9,6 +9,10 @@ Flickable {
 
     readonly property var s: globalSettings.settings
     property string filterText: ""
+    readonly property string selectedCode: {
+        const configured = String(page.s.Language || "");
+        return configured.length > 0 ? configured : globalSettings.systemLanguage;
+    }
 
     readonly property var filteredLanguages: {
         const list = globalSettings.languages;
@@ -73,7 +77,7 @@ Flickable {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 360
+                Layout.preferredHeight: Math.min(420, Math.max(96, page.filteredLanguages.length * 50 + 8))
                 radius: Md3.shapeMedium
                 color: Md3.surfaceContainerLow
                 border.width: 1
@@ -95,7 +99,8 @@ Flickable {
                         required property var modelData
                         required property int index
 
-                        readonly property bool selected: page.s.Language === modelData.code
+                        readonly property bool selected: page.selectedCode === modelData.code
+                        readonly property bool isSystemLanguage: modelData.code === globalSettings.systemLanguage
 
                         width: languageList.width
                         height: 48
@@ -103,6 +108,7 @@ Flickable {
                         activeFocusOnTab: true
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: modelData.name
+                        Accessible.description: isSystemLanguage ? qsTr("System language") : ""
                         Accessible.focusable: true
                         Accessible.checked: selected
                         Accessible.onPressAction: globalSettings.setValue("Language", languageDelegate.modelData.code)
@@ -137,6 +143,15 @@ Flickable {
                                     font.pixelSize: Md3.bodyLarge
                                     font.weight: languageDelegate.selected ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    visible: languageDelegate.isSystemLanguage
+                                    text: qsTr("System")
+                                    color: languageDelegate.selected ? Md3.onSecondaryContainer : Md3.onSurfaceVariant
+                                    font.family: Md3.fontFamily
+                                    font.pixelSize: Md3.labelSmall
+                                    font.weight: Font.Medium
                                 }
 
                                 Text {

@@ -77,14 +77,17 @@ Popup {
         root.controller.modpackBrowser.close();
     }
 
+    readonly property bool popupOpen: iconPicker.opened || groupMenu.opened || folderMenu.opened
+                                       || modpackPanel.popupOpen
+
     Shortcut {
         sequence: "Esc"
-        enabled: root.opened && !iconPicker.opened
+        enabled: root.opened && !root.popupOpen
         onActivated: root.close()
     }
     Shortcut {
         sequence: "Ctrl+Return"
-        enabled: root.opened
+        enabled: root.opened && !root.popupOpen
         onActivated: root.create()
     }
 

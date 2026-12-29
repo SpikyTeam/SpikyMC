@@ -49,6 +49,8 @@ Popup {
     }
 
     function confirm() {
+        if (!root.confirmEnabled)
+            return;
         if (root.closeOnConfirm)
             close();
         confirmed();
@@ -60,23 +62,26 @@ Popup {
     }
 
     onOpened: {
-        if (root.focusConfirm && root.confirmEnabled)
+        if (root.focusConfirm && confirmButton.visible && confirmButton.enabled)
             confirmButton.forceActiveFocus();
-        else if (root.cancelText.length > 0)
+        else if (cancelButton.visible && cancelButton.enabled)
             cancelButton.forceActiveFocus();
-        else
+        else if (confirmButton.visible && confirmButton.enabled)
             confirmButton.forceActiveFocus();
-    }
-
-    Shortcut {
-        sequence: "Esc"
-        enabled: root.opened
-        onActivated: root.cancel()
+        else
+            contentItem.forceActiveFocus();
     }
 
     background: null
 
     contentItem: Rectangle {
+        focus: true
+        Keys.onEscapePressed: (event) => {
+            if (root.opened) {
+                root.cancel();
+                event.accepted = true;
+            }
+        }
         implicitWidth: root.width
         implicitHeight: Math.min(48 + root.topContentHeight + root.bodyHeight
                                  + 16 * root.layoutGaps + footerRow.implicitHeight,

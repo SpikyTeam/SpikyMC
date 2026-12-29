@@ -8,8 +8,9 @@ import "pages"
 /*!
     Root of the Material 3 instance window.
 
-    The window keeps every page alive so switching between the console, mods
-    and worlds is instant.  A navigation rail is used on wide windows and a
+    Pages and their folder models are created the first time they are opened,
+    so the window starts quickly even for instances with large mod, world or
+    screenshot folders.  A navigation rail is used on wide windows and a
     scrollable tab strip on narrow ones.
 */
 Rectangle {
@@ -23,23 +24,60 @@ Rectangle {
     property bool ready: false
     property bool settingsOpen: false
     property bool versionOpen: false
+    property bool resourceBrowserActive: false
+    property bool resourceDialogShouldOpen: false
+    property var visitedPages: ["overview"]
+
+    readonly property bool pageDialogOpen:
+        (modsLoader.item !== null && modsLoader.item.dialogOpen)
+        || (resourcePacksLoader.item !== null && resourcePacksLoader.item.dialogOpen)
+        || (shaderPacksLoader.item !== null && shaderPacksLoader.item.dialogOpen)
+        || (dataPacksLoader.item !== null && dataPacksLoader.item.dialogOpen)
+        || (worldsLoader.item !== null && worldsLoader.item.dialogOpen)
+        || (screenshotsLoader.item !== null && screenshotsLoader.item.dialogOpen)
+        || (serversLoader.item !== null && serversLoader.item.dialogOpen)
 
     readonly property bool shortcutsEnabled: !root.settingsOpen && !root.versionOpen
-                                             && !resourceDownloadDialog.opened
+                                             && !(resourceDownloadLoader.item !== null
+                                                  && resourceDownloadLoader.item.opened)
                                              && !errorDialog.opened
                                              && !moreMenu.opened
+                                             && !root.pageDialogOpen
 
     onPageIndexChanged: {
         const destination = root.destinations[root.pageIndex];
         if (!destination)
             return;
         const id = destination.id;
+        if (root.visitedPages.indexOf(id) === -1) {
+            const visited = root.visitedPages.slice();
+            visited.push(id);
+            root.visitedPages = visited;
+            return;
+        }
+        // Folder models load fresh data on creation; only reload them when
+        // revisiting a page that is already alive.
         if (id === "screenshots")
             instanceWindow.screenshots.refresh();
         else if (id === "servers")
             instanceWindow.servers.reload();
         else if (id === "worlds")
             instanceWindow.worlds.refresh();
+    }
+
+    function showResourceDialog() {
+        if (!resourceDownloadLoader.item || !root.resourceDialogShouldOpen)
+            return;
+        root.resourceDialogShouldOpen = false;
+        resourceDownloadLoader.item.controller = instanceWindow.resourceBrowser;
+        resourceDownloadLoader.item.open();
+    }
+
+    function openResourceBrowser() {
+        root.resourceDialogShouldOpen = true;
+        root.resourceBrowserActive = true;
+        if (resourceDownloadLoader.item !== null)
+            root.showResourceDialog();
     }
 
     readonly property var destinations: [
@@ -346,43 +384,87 @@ Rectangle {
                     Layout.fillHeight: true
                     currentIndex: root.pageIndex
 
-                    InstanceOverviewPage { }
-                    InstanceConsolePage { }
-                    ResourceListPage {
-                        pageTitle: qsTr("Mods")
-                        pageIcon: "deployed_code"
-                        model: instanceWindow.mods
-                        kind: "mods"
-                        emptyTitle: qsTr("No mods installed")
-                        emptyDescription: qsTr("Drop mod files into the folder or add them from disk. Mods are loaded by the instance's mod loader.")
+                    Loader {
+                        id: overviewLoader
+                        active: root.pageIndex === 0 || root.visitedPages.indexOf("overview") !== -1
+                        sourceComponent: Component { InstanceOverviewPage { } }
                     }
-                    ResourceListPage {
-                        pageTitle: qsTr("Resource packs")
-                        pageIcon: "inventory_2"
-                        model: instanceWindow.resourcePacks
-                        kind: "resourcepacks"
-                        emptyTitle: qsTr("No resource packs")
-                        emptyDescription: qsTr("Resource packs change textures, sounds and models. Add one from disk or drop it into the folder.")
+                    Loader {
+                        id: consoleLoader
+                        active: root.pageIndex === 1 || root.visitedPages.indexOf("log") !== -1
+                        sourceComponent: Component { InstanceConsolePage { } }
                     }
-                    ResourceListPage {
-                        pageTitle: qsTr("Shader packs")
-                        pageIcon: "palette"
-                        model: instanceWindow.shaderPacks
-                        kind: "shaderpacks"
-                        emptyTitle: qsTr("No shader packs")
-                        emptyDescription: qsTr("Shader packs require a compatible renderer such as Iris or OptiFine.")
+                    Loader {
+                        id: modsLoader
+                        active: root.pageIndex === 2 || root.visitedPages.indexOf("mods") !== -1
+                        sourceComponent: Component {
+                            ResourceListPage {
+                                pageTitle: qsTr("Mods")
+                                pageIcon: "deployed_code"
+                                model: instanceWindow.mods
+                                kind: "mods"
+                                emptyTitle: qsTr("No mods installed")
+                                emptyDescription: qsTr("Drop mod files into the folder or add them from disk. Mods are loaded by the instance's mod loader.")
+                            }
+                        }
                     }
-                    ResourceListPage {
-                        pageTitle: qsTr("Data packs")
-                        pageIcon: "grid_view"
-                        model: instanceWindow.dataPacks
-                        kind: "datapacks"
-                        emptyTitle: qsTr("No data packs")
-                        emptyDescription: qsTr("Data packs add recipes, advancements, loot tables and more to the world.")
+                    Loader {
+                        id: resourcePacksLoader
+                        active: root.pageIndex === 3 || root.visitedPages.indexOf("resourcepacks") !== -1
+                        sourceComponent: Component {
+                            ResourceListPage {
+                                pageTitle: qsTr("Resource packs")
+                                pageIcon: "inventory_2"
+                                model: instanceWindow.resourcePacks
+                                kind: "resourcepacks"
+                                emptyTitle: qsTr("No resource packs")
+                                emptyDescription: qsTr("Resource packs change textures, sounds and models. Add one from disk or drop it into the folder.")
+                            }
+                        }
                     }
-                    WorldsPage { }
-                    ScreenshotsPage { }
-                    ServersPage { }
+                    Loader {
+                        id: shaderPacksLoader
+                        active: root.pageIndex === 4 || root.visitedPages.indexOf("shaderpacks") !== -1
+                        sourceComponent: Component {
+                            ResourceListPage {
+                                pageTitle: qsTr("Shader packs")
+                                pageIcon: "palette"
+                                model: instanceWindow.shaderPacks
+                                kind: "shaderpacks"
+                                emptyTitle: qsTr("No shader packs")
+                                emptyDescription: qsTr("Shader packs require a compatible renderer such as Iris or OptiFine.")
+                            }
+                        }
+                    }
+                    Loader {
+                        id: dataPacksLoader
+                        active: root.pageIndex === 5 || root.visitedPages.indexOf("datapacks") !== -1
+                        sourceComponent: Component {
+                            ResourceListPage {
+                                pageTitle: qsTr("Data packs")
+                                pageIcon: "grid_view"
+                                model: instanceWindow.dataPacks
+                                kind: "datapacks"
+                                emptyTitle: qsTr("No data packs")
+                                emptyDescription: qsTr("Data packs add recipes, advancements, loot tables and more to the world.")
+                            }
+                        }
+                    }
+                    Loader {
+                        id: worldsLoader
+                        active: root.pageIndex === 6 || root.visitedPages.indexOf("worlds") !== -1
+                        sourceComponent: Component { WorldsPage { } }
+                    }
+                    Loader {
+                        id: screenshotsLoader
+                        active: root.pageIndex === 7 || root.visitedPages.indexOf("screenshots") !== -1
+                        sourceComponent: Component { ScreenshotsPage { } }
+                    }
+                    Loader {
+                        id: serversLoader
+                        active: root.pageIndex === 8 || root.visitedPages.indexOf("servers") !== -1
+                        sourceComponent: Component { ServersPage { } }
+                    }
                 }
             }
         }
@@ -447,9 +529,18 @@ Rectangle {
     }
 
     // ---- Resource download browser -----------------------------------------
-    ResourceDownloadDialog {
-        id: resourceDownloadDialog
-        controller: instanceWindow.resourceBrowser
+    Connections {
+        target: instanceWindow
+        function onResourceBrowserRequested() {
+            root.openResourceBrowser();
+        }
+    }
+
+    Loader {
+        id: resourceDownloadLoader
+        active: root.resourceBrowserActive
+        source: "pages/ResourceDownloadDialog.qml"
+        onLoaded: root.showResourceDialog()
     }
 
     // ---- Error dialog ------------------------------------------------------

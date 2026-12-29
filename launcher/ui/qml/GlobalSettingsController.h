@@ -24,6 +24,7 @@ class GlobalSettingsController : public QObject {
     Q_PROPERTY(bool updaterAvailable READ updaterAvailable CONSTANT)
     Q_PROPERTY(int memoryLimit READ memoryLimit CONSTANT)
     Q_PROPERTY(QVariantList languages READ languages NOTIFY optionsChanged)
+    Q_PROPERTY(QString systemLanguage READ systemLanguage NOTIFY optionsChanged)
     Q_PROPERTY(QVariantList applicationThemes READ applicationThemes NOTIFY optionsChanged)
     Q_PROPERTY(QVariantList iconThemes READ iconThemes NOTIFY optionsChanged)
     Q_PROPERTY(QVariantList fontFamilies READ fontFamilies NOTIFY optionsChanged)
@@ -45,6 +46,7 @@ class GlobalSettingsController : public QObject {
     bool updaterAvailable() const;
     int memoryLimit() const;
     QVariantList languages() const { return m_languages; }
+    QString systemLanguage() const;
     QVariantList applicationThemes() const { return m_applicationThemes; }
     QVariantList iconThemes() const { return m_iconThemes; }
     QVariantList fontFamilies() const { return m_fontFamilies; }

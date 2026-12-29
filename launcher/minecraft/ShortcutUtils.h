@@ -64,6 +64,6 @@ bool createInstanceShortcutOnDesktop(const Shortcut& shortcut);
 bool createInstanceShortcutInApplications(const Shortcut& shortcut);
 
 /// Create an instance shortcut in other directories
-bool createInstanceShortcutInOther(const Shortcut& shortcut);
+bool createInstanceShortcutInOther(const Shortcut& shortcut, bool* cancelled = nullptr);
 
 }  // namespace ShortcutUtils

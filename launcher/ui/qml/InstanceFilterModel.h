@@ -7,10 +7,13 @@
 #pragma once
 
 #include <QCollator>
+#include <QHash>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QString>
 
 class InstanceList;
+class MinecraftInstance;
 
 class InstanceFilterModel : public QSortFilterProxyModel {
     Q_OBJECT
@@ -66,10 +69,23 @@ class InstanceFilterModel : public QSortFilterProxyModel {
     bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
    private:
+    struct Metadata {
+        QString minecraftVersion;
+        QString loader;
+        QString description;
+    };
+
     void refreshCounters();
+    void trackInstance(MinecraftInstance* instance);
+    void invalidateInstance(MinecraftInstance* instance);
+    void clearMetadata();
+    Metadata metadataFor(MinecraftInstance* instance) const;
 
     InstanceList* m_list = nullptr;
     QString m_searchQuery;
     QString m_groupFilter;
     QCollator m_collator;
+    mutable QHash<MinecraftInstance*, Metadata> m_metadata;
+    mutable bool m_computingMetadata = false;
+    QSet<MinecraftInstance*> m_trackedInstances;
 };

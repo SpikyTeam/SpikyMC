@@ -274,18 +274,18 @@
         </message>
         <message>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="320" />
-            <source>Microsoft account</source>
-            <translation>Учётная запись Microsoft</translation>
+            <source>Microsoft</source>
+            <translation>Microsoft</translation>
         </message>
         <message>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="325" />
-            <source>Ely.by account</source>
-            <translation>Учётная запись Ely.by</translation>
+            <source>Ely.by</source>
+            <translation>Ely.by</translation>
         </message>
         <message>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="331" />
-            <source>Offline account</source>
-            <translation>Офлайн-учётная запись</translation>
+            <source>Offline</source>
+            <translation>Офлайн</translation>
         </message>
         <message>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="358" />
@@ -356,6 +356,11 @@
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="467" />
             <source>Cancel</source>
             <translation>Отмена</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/AccountsPage.qml" line="465" />
+            <source>Steve</source>
+            <translation>Стив</translation>
         </message>
     </context>
     <context>
@@ -437,6 +442,11 @@
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/AtlModsPrompt.qml" line="156" />
             <source>Install</source>
             <translation>Установить</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/AtlModsPrompt.qml" line="166" />
+            <source>No optional mods are available for this pack version.</source>
+            <translation>Для этой версии сборки модов нет доступных дополнительных модов.</translation>
         </message>
     </context>
     <context>
@@ -1953,6 +1963,16 @@ Do you want to proceed anyway?</source>
             <source>No languages match your search</source>
             <translation>Нет языков, соответствующих вашему запросу</translation>
         </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/settings/GlobalSettingsLanguagePage.qml" line="111" />
+            <source>System language</source>
+            <translation>Язык системы</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/settings/GlobalSettingsLanguagePage.qml" line="150" />
+            <source>System</source>
+            <translation>Системный</translation>
+        </message>
     </context>
     <context>
         <name>GlobalSettingsLauncherPage</name>
@@ -3321,6 +3341,21 @@ Do you want to proceed anyway?</source>
             <source>Select</source>
             <translation>Выбрать</translation>
         </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/IconPickerDialog.qml" line="387" />
+            <source>Remove icon?</source>
+            <translation>Удалить значок?</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/IconPickerDialog.qml" line="388" />
+            <source>This custom icon will be permanently deleted from disk.</source>
+            <translation>Этот пользовательский значок будет навсегда удалён с диска.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/IconPickerDialog.qml" line="389" />
+            <source>Remove</source>
+            <translation>Удалить</translation>
+        </message>
     </context>
     <context>
         <name>InstanceConsolePage</name>
@@ -3683,6 +3718,21 @@ Do you want to proceed anyway?</source>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/InstanceRow.qml" line="290" />
             <source>Edit %1</source>
             <translation>Изменить %1</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/InstanceRow.qml" line="334" />
+            <source>%1, running, broken</source>
+            <translation>%1, запущен, повреждён</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/InstanceRow.qml" line="335" />
+            <source>%1, running</source>
+            <translation>%1, запущен</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/InstanceRow.qml" line="336" />
+            <source>%1, broken</source>
+            <translation>%1, повреждён</translation>
         </message>
     </context>
     <context>
@@ -6717,6 +6767,12 @@ Installed: %2</source>
             <source>Add entry</source>
             <translation>Добавить запись</translation>
         </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/MapEntriesEditor.qml" line="125" />
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/components/MapEntriesEditor.qml" line="142" />
+            <source>This field is required.</source>
+            <translation>Обязательное поле.</translation>
+        </message>
     </context>
     <context>
         <name>Md3ComboBox</name>
@@ -8738,6 +8794,11 @@ HTTP-статус: %2</translation>
             <source>Close</source>
             <translation>Закрыть</translation>
         </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/SetupWizard.qml" line="1018" />
+            <source>Steve</source>
+            <translation>Стив</translation>
+        </message>
     </context>
     <context>
         <name>SetupWizardController</name>
@@ -9023,6 +9084,11 @@ HTTP-статус: %2</translation>
             <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/SignInDialog.qml" line="95" />
             <source>Sign in</source>
             <translation>Войти</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/resources/qml/pages/SignInDialog.qml" line="111" />
+            <source>Steve</source>
+            <translation>Стив</translation>
         </message>
     </context>
     <context>
@@ -9858,6 +9924,39 @@ HTTP-статус: %2</translation>
             <location filename="../../home/shock/SpikyMC/launcher/minecraft/auth/steps/ElyRefreshStep.cpp" line="152" />
             <source>Ely.by session refreshed</source>
             <translation>Сеанс Ely.by обновлён</translation>
+        </message>
+    </context>
+    <context>
+        <name>CreateShortcutDialog</name>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="119" />
+            <source>The instance is no longer available.</source>
+            <translation>Экземпляр больше недоступен.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="123" />
+            <source>Choose where to save the shortcut.</source>
+            <translation>Выберите место для сохранения ярлыка.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="127" />
+            <source>Choose a valid account.</source>
+            <translation>Выберите существующую учётную запись.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="131" />
+            <source>Choose a valid world.</source>
+            <translation>Выберите существующий мир.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="135" />
+            <source>Enter a shortcut name.</source>
+            <translation>Введите имя ярлыка.</translation>
+        </message>
+        <message>
+            <location filename="../../home/shock/SpikyMC/launcher/ui/dialogs/CreateShortcutDialog.cpp" line="160" />
+            <source>Could not create the shortcut. Check that the destination is writable.</source>
+            <translation>Не удалось создать ярлык. Проверьте, что место назначения доступно для записи.</translation>
         </message>
     </context>
 </TS>

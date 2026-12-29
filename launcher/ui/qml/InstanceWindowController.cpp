@@ -42,36 +42,15 @@
 InstanceWindowController::InstanceWindowController(MinecraftInstance* instance, QWidget* window, QObject* parent)
     : QObject(parent), m_instance(instance), m_window(window)
 {
+    // The log model stays ready so output is captured even when the Log page
+    // has not been opened yet.  Folder and world models are created on first
+    // access by the lazily loaded pages.
     m_log = new InstanceLogModel(instance, this);
     m_logView = new QSortFilterProxyModel(this);
     m_logView->setSourceModel(m_log);
     m_logView->setFilterRole(InstanceLogModel::TextRole);
     m_logView->setFilterCaseSensitivity(Qt::CaseInsensitive);
     m_logView->setDynamicSortFilter(true);
-
-    m_mods = makeResourceModel(QStringLiteral("mods"), instance->loaderModList());
-    m_resourcePacks = makeResourceModel(QStringLiteral("resourcepacks"), instance->resourcePackList());
-    m_shaderPacks = makeResourceModel(QStringLiteral("shaderpacks"), instance->shaderPackList());
-    if (auto* dataPacks = instance->dataPackList())
-        m_dataPacks = makeResourceModel(QStringLiteral("datapacks"), dataPacks);
-
-    auto* worldList = instance->worldList();
-    worldList->startWatching();
-    m_worlds = new WorldListModel(worldList, this);
-    m_servers = new ServerListModel(FS::PathCombine(instance->gameRoot(), QStringLiteral("servers.dat")), this);
-    m_screenshots = new ScreenshotListModel(FS::PathCombine(instance->gameRoot(), QStringLiteral("screenshots")), this);
-    m_resourceBrowser = new ResourceBrowserController(instance, this);
-
-    connect(m_resourceBrowser, &ResourceBrowserController::toastRequested, this, &InstanceWindowController::toastRequested);
-    connect(m_resourceBrowser, &ResourceBrowserController::errorOccurred, this, &InstanceWindowController::errorOccurred);
-    connect(m_resourceBrowser, &ResourceBrowserController::resourcesChanged, this,
-            &InstanceWindowController::refreshResources);
-
-    connect(m_worlds, &WorldListModel::operationFailed, this,
-            [this](const QString& reason) { emit errorOccurred(tr("World operation failed"), reason); });
-    connect(m_worlds, &WorldListModel::operationFinished, this, [this](const QString& message) { emit toastRequested(message); });
-    connect(m_servers, &ServerListModel::operationFailed, this,
-            [this](const QString& reason) { emit errorOccurred(tr("Cannot save server list"), reason); });
 
     connect(instance, &BaseInstance::propertiesChanged, this, &InstanceWindowController::refreshInfo);
     connect(instance, &BaseInstance::statusChanged, this, [this] { emit infoChanged(); });
@@ -182,6 +161,84 @@ QString InstanceWindowController::instanceRoot() const
 QString InstanceWindowController::gameRoot() const
 {
     return m_instance ? m_instance->gameRoot() : QString();
+}
+
+ResourceListModel* InstanceWindowController::mods()
+{
+    if (!m_mods && m_instance)
+        m_mods = makeResourceModel(QStringLiteral("mods"), m_instance->loaderModList());
+    return m_mods;
+}
+
+ResourceListModel* InstanceWindowController::resourcePacks()
+{
+    if (!m_resourcePacks && m_instance)
+        m_resourcePacks = makeResourceModel(QStringLiteral("resourcepacks"), m_instance->resourcePackList());
+    return m_resourcePacks;
+}
+
+ResourceListModel* InstanceWindowController::shaderPacks()
+{
+    if (!m_shaderPacks && m_instance)
+        m_shaderPacks = makeResourceModel(QStringLiteral("shaderpacks"), m_instance->shaderPackList());
+    return m_shaderPacks;
+}
+
+ResourceListModel* InstanceWindowController::dataPacks()
+{
+    if (!m_dataPacks && m_instance) {
+        if (auto* dataPacks = m_instance->dataPackList())
+            m_dataPacks = makeResourceModel(QStringLiteral("datapacks"), dataPacks);
+    }
+    return m_dataPacks;
+}
+
+WorldListModel* InstanceWindowController::worlds()
+{
+    if (!m_worlds && m_instance) {
+        if (auto* worldList = m_instance->worldList()) {
+            worldList->startWatching();
+            m_worlds = new WorldListModel(worldList, this);
+            connect(m_worlds, &WorldListModel::operationFailed, this,
+                    [this](const QString& reason) { emit errorOccurred(tr("World operation failed"), reason); });
+            connect(m_worlds, &WorldListModel::operationFinished, this,
+                    [this](const QString& message) { emit toastRequested(message); });
+        }
+    }
+    return m_worlds;
+}
+
+ServerListModel* InstanceWindowController::servers()
+{
+    if (!m_servers && m_instance) {
+        m_servers = new ServerListModel(FS::PathCombine(m_instance->gameRoot(), QStringLiteral("servers.dat")), this);
+        connect(m_servers, &ServerListModel::operationFailed, this,
+                [this](const QString& reason) { emit errorOccurred(tr("Cannot save server list"), reason); });
+    }
+    return m_servers;
+}
+
+ScreenshotListModel* InstanceWindowController::screenshots()
+{
+    if (!m_screenshots && m_instance)
+        m_screenshots = new ScreenshotListModel(FS::PathCombine(m_instance->gameRoot(), QStringLiteral("screenshots")), this);
+    return m_screenshots;
+}
+
+ResourceBrowserController* InstanceWindowController::resourceBrowser()
+{
+    if (!m_resourceBrowser && m_instance) {
+        m_resourceBrowser = new ResourceBrowserController(m_instance, this);
+        connect(m_resourceBrowser, &ResourceBrowserController::toastRequested, this,
+                &InstanceWindowController::toastRequested);
+        connect(m_resourceBrowser, &ResourceBrowserController::errorOccurred, this,
+                &InstanceWindowController::errorOccurred);
+        connect(m_resourceBrowser, &ResourceBrowserController::resourcesChanged, this,
+                &InstanceWindowController::refreshResources);
+        connect(m_resourceBrowser, &ResourceBrowserController::openRequested, this,
+                &InstanceWindowController::resourceBrowserRequested);
+    }
+    return m_resourceBrowser;
 }
 
 void InstanceWindowController::launch()
@@ -298,22 +355,28 @@ void InstanceWindowController::saveNotes(const QString& notes)
 
 void InstanceWindowController::refreshResources()
 {
-    m_mods->refresh();
-    m_resourcePacks->refresh();
-    m_shaderPacks->refresh();
+    // Only refresh models that have already been created; unvisited pages
+    // load fresh data when they are opened for the first time.
+    if (m_mods)
+        m_mods->refresh();
+    if (m_resourcePacks)
+        m_resourcePacks->refresh();
+    if (m_shaderPacks)
+        m_shaderPacks->refresh();
     if (m_dataPacks)
         m_dataPacks->refresh();
 }
 
 void InstanceWindowController::exportModList(const QStringList& selectedFiles)
 {
-    if (!m_instance || !m_mods || !m_mods->rowCount())
+    auto* modsModel = mods();
+    if (!m_instance || !modsModel || !modsModel->rowCount())
         return;
     auto* folder = m_instance->loaderModList();
     const QSet<QString> selected(selectedFiles.begin(), selectedFiles.end());
     QList<Resource::Ptr> mods;
-    for (int i = 0; i < m_mods->rowCount(); ++i) {
-        const auto source = m_mods->mapToSource(m_mods->index(i, 0));
+    for (int i = 0; i < modsModel->rowCount(); ++i) {
+        const auto source = modsModel->mapToSource(modsModel->index(i, 0));
         if (source.isValid() && (selected.isEmpty() || selected.contains(folder->at(source.row()).fileinfo().fileName())))
             mods.append(folder->resourceAt(source.row()));
     }
@@ -327,20 +390,25 @@ void InstanceWindowController::exportModList(const QStringList& selectedFiles)
 
 void InstanceWindowController::installResource(const QString& kind)
 {
-    if (kind == QStringLiteral("mods"))
-        m_mods->installFromDisk();
-    else if (kind == QStringLiteral("resourcepacks"))
-        m_resourcePacks->installFromDisk();
-    else if (kind == QStringLiteral("shaderpacks"))
-        m_shaderPacks->installFromDisk();
-    else if (kind == QStringLiteral("datapacks") && m_dataPacks)
-        m_dataPacks->installFromDisk();
+    if (kind == QStringLiteral("mods")) {
+        if (auto* model = mods())
+            model->installFromDisk();
+    } else if (kind == QStringLiteral("resourcepacks")) {
+        if (auto* model = resourcePacks())
+            model->installFromDisk();
+    } else if (kind == QStringLiteral("shaderpacks")) {
+        if (auto* model = shaderPacks())
+            model->installFromDisk();
+    } else if (kind == QStringLiteral("datapacks")) {
+        if (auto* model = dataPacks())
+            model->installFromDisk();
+    }
 }
 
 void InstanceWindowController::openResourceBrowser(const QString& kind)
 {
-    if (m_resourceBrowser)
-        m_resourceBrowser->openFor(kind);
+    if (auto* browser = resourceBrowser())
+        browser->openFor(kind);
 }
 
 void InstanceWindowController::joinServer(int row)
@@ -348,7 +416,11 @@ void InstanceWindowController::joinServer(int row)
     if (!m_instance)
         return;
 
-    const QString address = m_servers->addressAt(row);
+    auto* serversModel = servers();
+    if (!serversModel)
+        return;
+
+    const QString address = serversModel->addressAt(row);
     if (address.isEmpty())
         return;
 

@@ -11,6 +11,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QLocale>
 #include <QStandardPaths>
 #include <QUrl>
 #include <cmath>
@@ -285,7 +286,7 @@ void GlobalSettingsController::setValue(const QString& key, const QVariant& valu
     if (key == QStringLiteral("AdditionalInstanceDirs")) {
         normalized = QVariant(stringsFromVariant(value));
     } else if (key == QStringLiteral("Env") || key == QStringLiteral("WorldTools")) {
-        normalized = QVariant(sanitizeEntries(value.toList()));
+        normalized = QVariant(filterEntries(value.toList(), key == QStringLiteral("WorldTools")));
     } else if (normalized.typeId() == QMetaType::Double || normalized.typeId() == QMetaType::Float) {
         const double number = normalized.toDouble();
         if (std::isfinite(number) && std::abs(number - std::round(number)) < 1e-9)
@@ -306,7 +307,7 @@ QVariantList GlobalSettingsController::mapEntries(const QString& key) const
 
 void GlobalSettingsController::setMapEntries(const QString& key, const QVariantList& entries)
 {
-    setValue(key, QVariant(sanitizeEntries(entries)));
+    setValue(key, QVariant(entries));
 }
 
 void GlobalSettingsController::loadSettings()
@@ -363,12 +364,7 @@ void GlobalSettingsController::loadSettings()
     }
 
     // Language
-    QString language = stringValue(QStringLiteral("Language"), QString());
-    if (language.isEmpty()) {
-        if (auto* translations = APPLICATION->translations())
-            language = translations->selectedLanguage();
-    }
-    m[QStringLiteral("Language")] = language;
+    m[QStringLiteral("Language")] = stringValue(QStringLiteral("Language"), QString());
     m[QStringLiteral("UseSystemLocale")] = boolValue(QStringLiteral("UseSystemLocale"), false);
 
     // Appearance
@@ -401,7 +397,8 @@ void GlobalSettingsController::loadSettings()
     m[QStringLiteral("PreLaunchCommand")] = stringValue(QStringLiteral("PreLaunchCommand"), QString());
     m[QStringLiteral("WrapperCommand")] = stringValue(QStringLiteral("WrapperCommand"), QString());
     m[QStringLiteral("PostExitCommand")] = stringValue(QStringLiteral("PostExitCommand"), QString());
-    m[QStringLiteral("Env")] = entriesFromJson(stringValue(QStringLiteral("Env"), QStringLiteral("{}")));
+    m[QStringLiteral("Env")] =
+        filterEntries(entriesFromJson(stringValue(QStringLiteral("Env"), QStringLiteral("{}"))), false);
     m[QStringLiteral("UseNativeGLFW")] = boolValue(QStringLiteral("UseNativeGLFW"), false);
     m[QStringLiteral("CustomGLFWPath")] = stringValue(QStringLiteral("CustomGLFWPath"), QString());
     m[QStringLiteral("UseNativeOpenAL")] = boolValue(QStringLiteral("UseNativeOpenAL"), false);
@@ -448,7 +445,8 @@ void GlobalSettingsController::loadSettings()
     m[QStringLiteral("JsonEditor")] = stringValue(QStringLiteral("JsonEditor"), QString());
     m[QStringLiteral("JProfilerPath")] = stringValue(QStringLiteral("JProfilerPath"), QString());
     m[QStringLiteral("JVisualVMPath")] = stringValue(QStringLiteral("JVisualVMPath"), QString());
-    m[QStringLiteral("WorldTools")] = entriesFromJson(stringValue(QStringLiteral("WorldTools"), QStringLiteral("{}")));
+    m[QStringLiteral("WorldTools")] =
+        filterEntries(entriesFromJson(stringValue(QStringLiteral("WorldTools"), QStringLiteral("{}"))), true);
 
     // Proxy
     m[QStringLiteral("ProxyType")] = stringValue(QStringLiteral("ProxyType"), QStringLiteral("None"));
@@ -474,6 +472,24 @@ void GlobalSettingsController::loadSettings()
     emit settingsChanged();
     emit dirtyChanged();
     emit loaded();
+}
+
+QString GlobalSettingsController::systemLanguage() const
+{
+    const QString locale = QLocale::system().name();
+    const QString language = locale.section(QLatin1Char('_'), 0, 0);
+    const auto hasCode = [this](const QString& code) {
+        for (const QVariant& item : m_languages) {
+            if (item.toMap().value(QStringLiteral("code")).toString() == code)
+                return true;
+        }
+        return false;
+    };
+    if (hasCode(locale))
+        return locale;
+    if (hasCode(language))
+        return language;
+    return QStringLiteral("en_US");
 }
 
 QVariantList GlobalSettingsController::collectLanguages() const

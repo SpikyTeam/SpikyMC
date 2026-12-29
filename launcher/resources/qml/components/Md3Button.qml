@@ -29,15 +29,13 @@ Item {
     readonly property color backgroundColor: {
         if (!root.enabled && variant !== "outlined" && variant !== "text")
             return Qt.rgba(Md3.onSurface.r, Md3.onSurface.g, Md3.onSurface.b, 0.12);
-        if (destructive)
-            return Md3.error;
         switch (variant) {
-        case "filled": return Md3.primary
-        case "tonal": return Md3.secondaryContainer
+        case "filled": return root.destructive ? Md3.error : Md3.primary
+        case "tonal": return root.destructive ? Md3.errorContainer : Md3.secondaryContainer
         case "elevated": return Md3.surfaceContainerLow
         case "outlined":
         case "text": return "transparent"
-        default: return Md3.primary
+        default: return root.destructive ? Md3.error : Md3.primary
         }
     }
     readonly property color foregroundColor: {
@@ -45,18 +43,16 @@ Item {
             return Qt.rgba(Md3.onSurface.r, Md3.onSurface.g, Md3.onSurface.b, 0.38);
         if (foregroundOverride.a > 0)
             return foregroundOverride;
-        if (destructive)
-            return Md3.onError;
         switch (variant) {
-        case "filled": return Md3.onPrimary
-        case "tonal": return Md3.onSecondaryContainer
-        case "elevated": return Md3.primary
+        case "filled": return root.destructive ? Md3.onError : Md3.onPrimary
+        case "tonal": return root.destructive ? Md3.onErrorContainer : Md3.onSecondaryContainer
+        case "elevated": return root.destructive ? Md3.error : Md3.primary
         case "outlined":
-        case "text": return Md3.primary
-        default: return Md3.onPrimary
+        case "text": return root.destructive ? Md3.error : Md3.primary
+        default: return root.destructive ? Md3.onError : Md3.onPrimary
         }
     }
-    readonly property color stateColor: (variant === "filled" || destructive) ? Md3.onPrimary : Md3.primary
+    readonly property color stateColor: foregroundColor
 
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName
@@ -68,7 +64,10 @@ Item {
         color: root.backgroundColor
         border.width: root.variant === "outlined" ? 1 : (root.variant === "elevated" ? 1 : 0)
         border.color: !root.enabled ? Qt.rgba(Md3.onSurface.r, Md3.onSurface.g, Md3.onSurface.b, 0.12)
-                                    : (root.variant === "outlined" ? Md3.outline : Md3.outlineVariant)
+                                    : (root.variant === "outlined"
+                                       ? (root.destructive ? Md3.error : Md3.outline)
+                                       : (root.variant === "elevated" && root.destructive
+                                          ? Md3.error : Md3.outlineVariant))
     }
 
     Rectangle {
@@ -84,7 +83,7 @@ Item {
         radius: height / 2
         color: "transparent"
         border.width: root.activeFocus ? 2 : 0
-        border.color: Md3.primary
+        border.color: root.destructive ? Md3.error : Md3.primary
         visible: root.activeFocus
     }
 

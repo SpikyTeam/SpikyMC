@@ -33,6 +33,8 @@ Item {
     }
 
     readonly property bool dialogOpen: discardDialog.opened
+                                       || (pageLoader.item !== null && pageLoader.item.dialogOpen !== undefined
+                                           && pageLoader.item.dialogOpen)
     readonly property bool hasUnsavedChanges: globalSettings.dirty
 
     signal leaveAccepted()
@@ -95,6 +97,10 @@ Item {
         if (globalSettings.dirty)
             globalSettings.loadSettings();
         Md3.restore();
+        // Recreate the current settings page so fields with imperative text
+        // updates pick up the freshly loaded values again.
+        pageLoader.active = false;
+        pageLoader.active = true;
     }
 
     function finishLeave() {
@@ -122,6 +128,9 @@ Item {
     }
 
     function save() {
+        // Commit any pending inline editor (e.g. MapEntriesEditor fields)
+        // before saving the settings snapshot.
+        root.forceActiveFocus();
         globalSettings.saveSettings();
     }
 
@@ -139,10 +148,13 @@ Item {
         Qt.callLater(function() {
             if (!root || !root.visible)
                 return;
-            if (root.compact)
+            if (root.compact) {
                 compactCategoryList.positionViewAtIndex(root.categoryIndex, ListView.Contain);
-            else
+                compactCategoryList.forceActiveFocus();
+            } else {
                 categoryList.positionViewAtIndex(root.categoryIndex, ListView.Contain);
+                categoryList.forceActiveFocus();
+            }
         });
     }
 

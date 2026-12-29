@@ -6,6 +6,8 @@
 
 #include "LauncherBridge.h"
 
+#include <algorithm>
+
 #include <QClipboard>
 #include <QDate>
 #include <QDateTime>
@@ -90,7 +92,7 @@ LauncherBridge::LauncherBridge(QWidget* parentWidget, QObject* parent) : QObject
     connect(m_globalSettings, &GlobalSettingsController::saved, this, [this] {
         emit toastRequested(tr("Settings saved"));
     });
-    connect(m_globalSettings, &GlobalSettingsController::applied, this, [this] {
+    connect(m_globalSettings, &GlobalSettingsController::applied, this, [] {
         APPLICATION->notifyGlobalSettingsApplied();
     });
 
@@ -123,7 +125,24 @@ LauncherBridge::LauncherBridge(QWidget* parentWidget, QObject* parent) : QObject
         m_instanceRevision++;
         emit instanceRevisionChanged();
     };
-    connect(APPLICATION->instances(), &QAbstractItemModel::dataChanged, this, bumpRevision);
+    // The QML detail panel only observes the selected instance.  Ignoring
+    // property changes of other instances avoids rebuilding its info map on
+    // unrelated launches, renames or playtime updates.
+    connect(APPLICATION->instances(), &QAbstractItemModel::dataChanged, this,
+            [this, bumpRevision](const QModelIndex& topLeft, const QModelIndex& bottomRight, const QList<int>&) {
+                if (m_selectedInstanceId.isEmpty() || !topLeft.isValid())
+                    return;
+                auto* list = APPLICATION->instances();
+                const int first = std::max(0, topLeft.row());
+                const int last = std::min(list->count() - 1, bottomRight.row());
+                for (int row = first; row <= last; ++row) {
+                    auto* instance = list->at(row);
+                    if (instance && instance->id() == m_selectedInstanceId) {
+                        bumpRevision();
+                        return;
+                    }
+                }
+            });
     connect(APPLICATION->instances(), &QAbstractItemModel::rowsInserted, this, bumpRevision);
     connect(APPLICATION->instances(), &QAbstractItemModel::rowsRemoved, this, bumpRevision);
     connect(APPLICATION->instances(), &QAbstractItemModel::modelReset, this, bumpRevision);

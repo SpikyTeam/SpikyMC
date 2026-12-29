@@ -11,6 +11,7 @@ Item {
     id: page
 
     readonly property var shotModel: instanceWindow.screenshots
+    readonly property bool dialogOpen: shotMenu.opened || deleteDialog.opened
     readonly property int columns: Math.max(1, Math.floor((grid.width - 24) / 216))
 
     ColumnLayout {

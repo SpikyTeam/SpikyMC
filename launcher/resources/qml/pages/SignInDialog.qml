@@ -108,7 +108,7 @@ Md3Dialog {
                     id: usernameField
                     Layout.fillWidth: true
                     label: qsTr("Username or email")
-                    placeholderText: "Steve"
+                    placeholderText: qsTr("Steve")
                     leadingIcon: "account_circle"
                     trailingIcon: usernameField.text.length > 0 ? "close" : ""
                     trailingTooltip: qsTr("Clear")
