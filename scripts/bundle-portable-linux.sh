@@ -44,7 +44,7 @@ patchelf --set-rpath '$ORIGIN/lib' "$DEST/spikymc"
 printf '[Paths]\nPrefix = .\nPlugins = plugins\n' > "$DEST/qt.conf"
 cp "$ROOT/launcher/qtlogging.ini" "$DEST/"
 cp "$ROOT/LICENSE" "$ROOT/COPYING.md" "$DEST/"
-cp -r "$ROOT/dist/SpikyMC-1.2.0/jars" "$DEST/jars" 2>/dev/null || true
+cp -r "$ROOT/dist/SpikyMC-1.3.0/jars" "$DEST/jars" 2>/dev/null || true
 printf 'Portable build: keep all data in this folder.\n' > "$DEST/portable.txt"
 
 (cd "$DEST" && find . -type f | sed 's|^\./||' | sort > manifest.txt)
